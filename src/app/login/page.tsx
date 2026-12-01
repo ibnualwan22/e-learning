@@ -128,21 +128,21 @@ export default function LoginPage() {
           </h1>
 
           <p className="text-zinc-600 text-base lg:text-lg max-w-xl leading-relaxed">
-            Ujian bahasa Arab berbasis komputer (CBT) dengan dua mode: Simulasi
-            untuk latihan kapan saja dan TOAFL Champion sebagai ajang
-            kompetisi. Soal pilihan ganda per maharoh (Istima', Qawa'id,
-            Qira'ah), timer per maharoh, dan penilaian otomatis.
+            Ujian bahasa Arab berbasis komputer (CBT) untuk Simulasi Tahdid
+            Mustawa dan TOAFL Champion. Soal pilihan ganda per maharoh
+            (Istima&apos;, Qawa&apos;id, Qira&apos;ah), timer per maharoh, dan
+            penilaian otomatis.
           </p>
         </div>
 
         <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-4 mt-10">
           <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-200">
             <div className="text-yellow-700 font-bold text-sm mb-1">
-              1. Login &amp; Pilih Mode
+              1. Login &amp; Pilih Ujian
             </div>
             <p className="text-xs text-zinc-600">
-              Masuk dengan akun peserta, lalu pilih Simulasi atau TOAFL
-              Champion.
+              Masuk dengan akun peserta, lalu pilih ujian Simulasi Tahdid
+              Mustawa yang tersedia sesuai jadwal.
             </p>
           </div>
           <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-200">
@@ -159,8 +159,8 @@ export default function LoginPage() {
               3. Skor &amp; Hasil
             </div>
             <p className="text-xs text-zinc-600">
-              Skor dihitung otomatis per maharoh; Simulasi langsung tampil
-              beserta pembahasan.
+              Skor dihitung otomatis per maharoh; hasil Simulasi Tahdid Mustawa
+              langsung tampil beserta pembahasan.
             </p>
           </div>
         </div>

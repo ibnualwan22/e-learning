@@ -1,29 +1,29 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
-import { buildAttemptState } from "@/lib/toafl-exam";
+import {
+  advanceAfterSection,
+  buildAttemptState,
+  finalizeSection,
+} from "@/lib/toafl-exam";
 
 // TOAFL Fase 5 — endpoint laporan pelanggaran dari detektor klien.
 // POST { attemptId, type: TAB_CLOSE | FLOATING_APP | BLUR, detail? }.
 // Body dibaca sebagai teks lalu JSON.parse supaya pengiriman
 // navigator.sendBeacon (pagehide/tab ditutup) tetap terbaca.
 //
-// Perilaku: pelanggaran dicatat di ViolationEvent. SIMULASI
-// (autoSubmitOnViolation): pelanggaran HANYA memunculkan peringatan —
-// logika auto-submit DIHAPUS (keputusan user 25 Nov 2026). Maharoh tetap
-// berjalan, waktu tetap jalan. CHAMPION (autoSubmitOnViolation false):
-// tetap hanya dicatat, tanpa peringatan.
+// Perilaku mengikuti pengaturan exam.autoSubmitOnViolation dari /admin/exam:
+// - Bila autoSubmitOnViolation = true: pelanggaran PERTAMA di satu maharoh
+//   memunculkan PERINGATAN (maharoh & waktu tetap jalan); pelanggaran KEDUA
+//   di maharoh yang sama (di luar jendela gema 10 detik) menutup maharoh
+//   otomatis (finalizeSection SUBMITTED + advanceAfterSection).
+// - Bila autoSubmitOnViolation = false: pelanggaran hanya dicatat di
+//   ViolationEvent untuk monitoring admin, tanpa peringatan maupun auto-submit.
 //
-// TULISAN GERTAKAN: teks yang dilihat peserta (tata tertib + modal
-// peringatan) tetap menyebut auto-submit — itu sengaja, supaya peserta
-// tetap mengira maharoh akan ditutup otomatis. Jangan "memperbaiki"
-// teks itu tanpa perintah user.
-//
-// Idempotensi PER MAHAROH (perbaikan bug 24 Nov 2026): satu pindah tab
-// memicu beberapa event browser (blur + visibilitychange + pagehide)
-// hampir bersamaan — laporan yang tiba <10 detik sesudah pelanggaran
-// terakhir di maharoh yang sama adalah gema kejadian itu, diabaikan
-// supaya satu pindah tab tidak tercatat dua kali.
+// Idempotensi PER MAHAROH: satu pindah tab memicu beberapa event browser
+// (blur + visibilitychange + pagehide) hampir bersamaan — laporan yang tiba
+// <10 detik sesudah pelanggaran terakhir di maharoh yang sama adalah gema
+// kejadian itu, diabaikan supaya satu pindah tab tidak tercatat dua kali.
 const VALID_TYPES = ["TAB_CLOSE", "FLOATING_APP", "BLUR"] as const;
 type ViolationType = (typeof VALID_TYPES)[number];
 
@@ -110,15 +110,27 @@ export async function POST(req: Request) {
       },
     });
 
-    // SIMULASI: pelanggaran HANYA peringatan — logika auto-submit
-    // dihapus (keputusan user 25 Nov 2026). Maharoh tetap berjalan, waktu
-    // tetap jalan. CHAMPION: tetap hanya dicatat, tanpa peringatan.
-    // autoSubmitted: false dipertahankan di respons supaya klien lama
-    // (yang sudah memuat halaman sebelum deploy) berperilaku sama.
-    const warn = Boolean(attempt.exam.autoSubmitOnViolation && target);
+    // Ikuti opsi exam.autoSubmitOnViolation dari pengaturan admin:
+    // - true: pelanggaran ke-1 peringatan, pelanggaran ke-2 di maharoh yang
+    //   sama otomatis menutup maharoh berjalan & lanjut ke maharoh berikut.
+    // - false: hanya dicatat di ViolationEvent tanpa peringatan/auto-submit.
+    let warn = false;
+    let autoSubmitted = false;
+    if (attempt.exam.autoSubmitOnViolation && target) {
+      const countForSection = await prisma.violationEvent.count({
+        where: { attemptId, sectionId: target.id },
+      });
+      if (countForSection <= 1) {
+        warn = true;
+      } else {
+        await finalizeSection(target.id, "SUBMITTED");
+        await advanceAfterSection(attempt.id);
+        autoSubmitted = true;
+      }
+    }
 
     const state = await buildAttemptState(attempt.id);
-    return NextResponse.json({ ok: true, warn, autoSubmitted: false, state });
+    return NextResponse.json({ ok: true, warn, autoSubmitted, state });
   } catch (error) {
     console.error("Report TOAFL violation error:", error);
     return NextResponse.json(

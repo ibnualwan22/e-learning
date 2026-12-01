@@ -149,7 +149,8 @@ export function scoreSection(
 
 export async function finalizeSection(
   sectionId: string,
-  statusOverride?: "SUBMITTED" | "TIME_UP"
+  statusOverride?: "SUBMITTED" | "TIME_UP",
+  finishedAtOverride?: Date
 ) {
   const section = await prisma.sectionAttempt.findUnique({
     where: { id: sectionId },
@@ -171,22 +172,30 @@ export async function finalizeSection(
     data: {
       status,
       score,
-      finishedAt: status === "TIME_UP" ? section.expiresAt : new Date(),
+      finishedAt:
+        finishedAtOverride ??
+        (status === "TIME_UP" ? section.expiresAt : new Date()),
     },
   });
 }
 
 // Mulai satu maharoh: bangun snapshot + buat SectionAttempt + jadikan
 // maharoh berjalan di Attempt (+ catat urutan soal di questionOrder).
+// Bila exam punya endTime, expiresAt maharoh dijepit agar tidak melampaui
+// batas akhir jadwal exam.
 export async function startSection(
   attemptId: string,
   levelId: string,
   maharohName: string,
-  em: ExamMaharohConfig
+  em: ExamMaharohConfig,
+  examEndTime?: Date | null
 ) {
   const snapshot = await buildSectionSnapshot(levelId, maharohName, em);
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + em.minutes * 60 * 1000);
+  let expiresAt = new Date(now.getTime() + em.minutes * 60 * 1000);
+  if (examEndTime && expiresAt > examEndTime) {
+    expiresAt = examEndTime;
+  }
 
   const section = await prisma.sectionAttempt.create({
     data: {
@@ -291,6 +300,12 @@ export async function advanceAfterSection(attemptId: string) {
   });
   if (!attempt || attempt.status !== "IN_PROGRESS") return attempt;
 
+  // Bila batas jadwal akhir exam sudah tercapai, langsung akhiri seluruh
+  // attempt (TIME_UP) tanpa membuka maharoh berikutnya.
+  if (attempt.exam.endTime && new Date() >= attempt.exam.endTime) {
+    return finalizeAttempt(attemptId, "TIME_UP");
+  }
+
   const lastSection = attempt.sections.find(
     (s) => s.maharohId === attempt.currentMaharohId
   ) ?? attempt.sections[0] ?? null;
@@ -337,26 +352,46 @@ export async function advanceAfterSection(attemptId: string) {
     attemptId,
     attempt.exam.levelId,
     next.maharoh.name,
-    next
+    next,
+    attempt.exam.endTime
   );
   return prisma.attempt.findUnique({ where: { id: attemptId } });
 }
 
-// Bila maharoh berjalan sudah melewati expiresAt: tutup sebagai TIME_UP
-// lalu lanjut/finalisasi. Dipanggil di awal state/answer/submit-section
-// supaya penegakan waktu selalu dari server, bukan dari tab peserta.
+// Bila batas jadwal akhir exam (exam.endTime) sudah lewat: tutup maharoh
+// berjalan (jika ada) dan langsung finalisasi seluruh attempt (TIME_UP).
+// Bila hanya maharoh berjalan yang melewati expiresAt: tutup sebagai
+// TIME_UP lalu lanjut ke maharoh berikutnya / finalisasi. Dipanggil di
+// awal state/answer/submit-section supaya penegakan waktu selalu dari
+// server, bukan dari tab peserta.
 export async function autoExpireCurrentSection(attemptId: string) {
   const attempt = await prisma.attempt.findUnique({
     where: { id: attemptId },
-    include: { sections: true },
+    include: {
+      sections: true,
+      exam: { select: { endTime: true } },
+    },
   });
   if (!attempt || attempt.status !== "IN_PROGRESS") return attempt;
 
+  const now = new Date();
   const current = attempt.sections.find(
     (s) => s.maharohId === attempt.currentMaharohId && s.status === "IN_PROGRESS"
   );
+
+  if (attempt.exam.endTime && now >= attempt.exam.endTime) {
+    if (current) {
+      const effectiveEnd =
+        attempt.exam.endTime < current.expiresAt
+          ? attempt.exam.endTime
+          : current.expiresAt;
+      await finalizeSection(current.id, "TIME_UP", effectiveEnd);
+    }
+    return finalizeAttempt(attemptId, "TIME_UP");
+  }
+
   if (!current) return attempt;
-  if (new Date() <= current.expiresAt) return attempt;
+  if (now <= current.expiresAt) return attempt;
 
   await finalizeSection(current.id, "TIME_UP");
   return advanceAfterSection(attemptId);
@@ -471,6 +506,8 @@ export async function buildAttemptState(attemptId: string) {
       title: attempt.exam.title,
       description: attempt.exam.description,
       mode: attempt.exam.mode,
+      startTime: attempt.exam.startTime,
+      endTime: attempt.exam.endTime,
       autoSubmitOnViolation: attempt.exam.autoSubmitOnViolation,
       level: attempt.exam.level,
       maharohs: attempt.exam.maharohs.map((m) => ({
@@ -492,7 +529,11 @@ export async function buildAttemptState(attemptId: string) {
           ).maharohName,
           status: currentSection.status,
           startedAt: currentSection.startedAt,
-          expiresAt: currentSection.expiresAt,
+          expiresAt:
+            attempt.exam.endTime &&
+            attempt.exam.endTime < currentSection.expiresAt
+              ? attempt.exam.endTime
+              : currentSection.expiresAt,
           passage,
           questions: stripSnapshotForClient(
             currentSection.snapshot as unknown as SectionSnapshot

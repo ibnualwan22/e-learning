@@ -54,7 +54,7 @@ const STEPS = [
   {
     no: "02",
     title: "Verifikasi & Mulai",
-    desc: "Simulasi langsung bisa dimulai kapan saja. TOAFL Champion diverifikasi admin dulu dan dikerjakan sesuai jadwal.",
+    desc: "Simulasi Tahdid Mustawa langsung terverifikasi otomatis dan dikerjakan sesuai jadwal yang ditetapkan. TOAFL Champion diverifikasi admin dulu sesuai jadwal.",
   },
   {
     no: "03",
@@ -72,9 +72,9 @@ const SCORING = [
   },
   {
     icon: RotateCcw,
-    metric: "Simulasi",
+    metric: "Tahdid Mustawa",
     title: "Pembahasan Langsung",
-    desc: "Mode Simulasi menampilkan skor dan pembahasan (kunci + penjelasan) begitu selesai.",
+    desc: "Mode Simulasi Tahdid Mustawa menampilkan skor dan pembahasan (kunci + penjelasan) begitu selesai.",
   },
   {
     icon: Trophy,
@@ -231,11 +231,11 @@ export default async function HomePage() {
                     Istima', Qawa'id, dan Qira'ah
                   </strong>{" "}
                   — dengan soal pilihan ganda, timer per maharoh, dan
-                  penilaian otomatis. Tersedia dua mode:{" "}
+                  penilaian otomatis. Tersedia{" "}
                   <strong className="text-white font-semibold">
-                    Simulasi
+                    Simulasi Tahdid Mustawa
                   </strong>{" "}
-                  untuk latihan kapan saja, dan{" "}
+                  untuk pemetaan kemampuan bahasa Arab sesuai jadwal, serta{" "}
                   <strong className="text-white font-semibold">
                     TOAFL Champion
                   </strong>{" "}
@@ -429,30 +429,30 @@ export default async function HomePage() {
               <article className="rounded-md bg-[var(--color-surface-raised)] border border-[var(--color-border-muted)] hover:border-[var(--color-surface-strong)] p-[var(--space-1)] sm:p-[var(--space-2)] transition duration-[200ms]">
                 <span className="inline-flex items-center gap-2 text-base font-bold text-[var(--color-surface-strong)]">
                   <GraduationCap className="w-5 h-5" aria-hidden="true" />
-                  Simulasi
+                  Simulasi Tahdid Mustawa
                 </span>
                 <h3 className="text-xl font-bold text-[var(--color-text-tertiary)] mt-2">
-                  Latihan Untuk Satu Sekolah
+                  Pemetaan Kemampuan Bahasa Arab
                 </h3>
                 <ul className="text-base text-[var(--color-text-secondary)] leading-relaxed mt-2 space-y-1.5 list-none">
                   <li className="flex gap-2">
                     <CheckCircle2 className="w-5 h-5 text-[var(--color-surface-strong)] shrink-0" aria-hidden="true" />
-                    Tahdid Mustawa — daftar langsung terverifikasi otomatis
+                    Daftar langsung terverifikasi otomatis sesuai level pilihan
                   </li>
                   <li className="flex gap-2">
                     <CalendarDays className="w-5 h-5 text-[var(--color-surface-strong)] shrink-0" aria-hidden="true" />
-                    Kapan saja, boleh diulang
+                    Dikerjakan sesuai jadwal mulai dan berakhir yang ditentukan
                   </li>
                   <li className="flex gap-2">
                     <RotateCcw className="w-5 h-5 text-[var(--color-surface-strong)] shrink-0" aria-hidden="true" />
-                    Skor + pembahasan langsung setelah selesai
+                    Skor per maharoh + pembahasan langsung setelah selesai
                   </li>
                 </ul>
                 <Link
                   href="/simulasi"
                   className="mt-[var(--space-1)] inline-flex items-center justify-center gap-2 px-[var(--space-1)] py-2.5 rounded-md bg-[var(--color-surface-strong)] hover:bg-[var(--color-surface-strong-hover)] text-[var(--color-surface-base)] font-bold text-base transition duration-[200ms]"
                 >
-                  Daftar Simulasi
+                  Daftar Simulasi Tahdid Mustawa
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
               </article>
@@ -675,8 +675,8 @@ export default async function HomePage() {
               Siap Menguji Bahasa Arabmu?
             </h2>
             <p className="text-base text-zinc-300 mt-2 max-w-2xl mx-auto">
-              Mulai dari Simulasi untuk latihan, atau langsung tantang dirimu
-              di TOAFL Champion.
+              Ikuti Simulasi Tahdid Mustawa untuk mengukur kemampuan bahasa
+              Arabmu secara terstruktur dan objektif.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-[var(--space-1)] mt-[var(--space-2)]">
               <Link
@@ -684,7 +684,7 @@ export default async function HomePage() {
                 className="inline-flex items-center justify-center gap-2 px-8 py-4 rounded-md bg-[var(--color-surface-strong)] hover:bg-[var(--color-surface-strong-hover)] text-[var(--color-surface-base)] font-extrabold text-base transition duration-[200ms]"
               >
                 <GraduationCap className="w-5 h-5" aria-hidden="true" />
-                <span>Daftar Simulasi</span>
+                <span>Daftar Simulasi Tahdid Mustawa</span>
               </Link>
               {/* Tombol Champion disembunyikan sementara (simulasi 25 Nov) — hapus 'hidden' untuk menampilkan lagi. */}
               <Link
@@ -703,7 +703,7 @@ export default async function HomePage() {
         <div className="max-w-6xl mx-auto px-[var(--space-1)] py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-[var(--color-text-secondary)]">
           <span>
             &copy; 2026 E-learning Markaz Arabiyah &mdash; Ujian TOAFL
-            (Simulasi &amp; Champion)
+            (Simulasi Tahdid Mustawa &amp; Champion)
           </span>
           <Link href="/login" className="font-semibold hover:text-[var(--color-text-tertiary)]">
             Login Admin / Peserta

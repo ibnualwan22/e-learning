@@ -73,11 +73,20 @@ export async function GET(req: Request) {
         select: { status: true },
       });
 
-      const attempt = await prisma.attempt.findFirst({
+      let attempt = await prisma.attempt.findFirst({
         where: { userId: userSession.userId, examId },
         orderBy: { createdAt: "desc" },
         select: { id: true, status: true },
       });
+
+      if (attempt?.status === "IN_PROGRESS") {
+        await autoExpireCurrentSection(attempt.id);
+        attempt = await prisma.attempt.findFirst({
+          where: { userId: userSession.userId, examId },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, status: true },
+        });
+      }
 
       return NextResponse.json({
         serverTime: new Date().toISOString(),
@@ -136,6 +145,16 @@ export async function GET(req: Request) {
             orderBy: { createdAt: "desc" },
           })
         : [];
+
+    // Pastikan attempt IN_PROGRESS yang waktunya (atau batas jadwal exam)
+    // sudah habis langsung diselesaikan sebelum daftar dikembalikan ke santri.
+    const inProgressAttempts = await prisma.attempt.findMany({
+      where: { userId: userSession.userId, status: "IN_PROGRESS" },
+      select: { id: true },
+    });
+    for (const a of inProgressAttempts) {
+      await autoExpireCurrentSection(a.id);
+    }
 
     const attempts = await prisma.attempt.findMany({
       where: { userId: userSession.userId },

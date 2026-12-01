@@ -23,6 +23,8 @@ interface MyExam {
   title: string;
   description: string | null;
   mode: "SIMULASI" | "CHAMPION";
+  startTime: string | null;
+  endTime: string | null;
   level: { id: string; name: string };
   maharohs: {
     id: string;
@@ -33,9 +35,9 @@ interface MyExam {
   attempt: { id: string; status: string; finalScore: number | null } | null;
 }
 
-// TOAFL Fase 3 — halaman pendaftaran Simulasi: form identitas + langsung
-// terverifikasi otomatis (gratis, tanpa bukti bayar). Sesudah berhasil,
-// akun langsung login (cookie diset server) — peserta bisa masuk portal.
+// TOAFL Fase 3 — halaman pendaftaran Simulasi Tahdid Mustawa: form identitas
+// langsung terverifikasi otomatis. Sesudah berhasil, akun langsung login
+// (cookie diset server) — peserta bisa masuk portal.
 export default function SimulasiPage() {
   const [levels, setLevels] = useState<LevelOption[]>([]);
   const [levelsLoading, setLevelsLoading] = useState(true);
@@ -56,6 +58,12 @@ export default function SimulasiPage() {
   // TOAFL Fase 4 — bila sudah login, tampilkan ujian simulasi yang bisa
   // diikuti (sesuai registrasi VERIFIED) + tombol mulai.
   const [myExams, setMyExams] = useState<MyExam[]>([]);
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 10000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     async function loadLevels() {
@@ -79,6 +87,9 @@ export default function SimulasiPage() {
         const data = await res.json();
         setMyExams(
           (data.exams || []).filter((e: MyExam) => e.mode === "SIMULASI")
+        );
+        setNowMs(
+          data.serverTime ? new Date(data.serverTime).getTime() : Date.now()
         );
       } catch {
         // belum login: abaikan, form pendaftaran tetap tampil
@@ -151,95 +162,141 @@ export default function SimulasiPage() {
       <main className="flex-1 max-w-3xl mx-auto px-4 py-12 w-full">
         <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-green-100 text-green-800 text-sm font-bold">
           <GraduationCap className="w-4 h-4" />
-          Simulasi TOAFL
+          Simulasi Tahdid Mustawa
         </span>
         <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight mt-4">
-          Latihan TOAFL Untuk Satu Sekolah
+          Simulasi Tahdid Mustawa
         </h1>
         <p className="text-zinc-600 leading-relaxed mt-3">
-          Simulasi adalah mode latihan: gratis, bisa dikerjakan kapan saja,
-          dan boleh diulang. Skor per maharoh beserta pembahasan (kunci +
-          penjelasan) tampil langsung setelah selesai.
+          Simulasi Tahdid Mustawa adalah ujian pemetaan kemampuan bahasa Arab
+          (TOAFL) berbasis komputer untuk mengukur tingkat kemahiran peserta per
+          maharoh. Skor per maharoh beserta pembahasan (kunci + penjelasan)
+          tampil langsung setelah ujian selesai.
         </p>
 
         <ul className="mt-6 space-y-2.5 text-zinc-700">
           <li className="flex gap-2.5">
             <CheckCircle2 className="w-5 h-5 text-green-600 shrink-0" />
-            Gratis — daftar langsung terverifikasi otomatis, tanpa bukti bayar
+            Daftar langsung terverifikasi otomatis sesuai level pilihan
           </li>
           <li className="flex gap-2.5">
             <CheckCircle2 className="w-5 h-5 text-green-600 shrink-0" />
-            Kapan saja, boleh diulang tanpa batas
+            Dikerjakan sesuai jadwal waktu mulai dan berakhir yang ditentukan
           </li>
           <li className="flex gap-2.5">
             <CheckCircle2 className="w-5 h-5 text-green-600 shrink-0" />
-            Soal diacak per maharoh; timer per maharoh; maharoh selesai
-            terkunci
+            Timer per maharoh; maharoh yang sudah dikumpulkan terkunci
           </li>
           <li className="flex gap-2.5">
             <CheckCircle2 className="w-5 h-5 text-green-600 shrink-0" />
-            Auto-submit maharoh berjalan bila terdeteksi pelanggaran (pindah
-            tab / aplikasi mengambang)
+            Pengawasan pelanggaran (pindah tab / layar keluar fokus) sesuai
+            pengaturan ujian
           </li>
         </ul>
 
         {myExams.length > 0 && (
           <div className="mt-8 space-y-3">
-            <h2 className="text-lg font-bold">Ujian Simulasi Saya</h2>
-            {myExams.map((exam) => (
-              <div
-                key={exam.id}
-                className="bg-white border border-zinc-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-              >
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-green-100 text-green-800">
-                      Simulasi
-                    </span>
-                    <span className="text-xs text-zinc-500">
-                      {exam.level.name}
-                    </span>
-                    <span className="text-xs text-zinc-500 flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5" />
-                      Kapan saja
-                    </span>
-                  </div>
-                  <h3 className="font-bold text-zinc-900 mt-1.5">
-                    {exam.title}
-                  </h3>
-                  <p className="text-xs text-zinc-500 mt-0.5">
-                    {exam.maharohs.length} maharoh:{" "}
-                    {exam.maharohs
-                      .map((m) => `${m.name} (${m.minutes} mnt)`)
-                      .join(" • ")}
-                  </p>
-                  {exam.attempt &&
-                    exam.attempt.status !== "IN_PROGRESS" && (
-                      <p className="text-xs text-zinc-600 mt-1">
-                        Skor terakhir:{" "}
-                        <strong>{exam.attempt.finalScore}</strong>
-                      </p>
-                    )}
-                </div>
-                <Link
-                  href={
-                    exam.attempt?.status === "IN_PROGRESS"
-                      ? `/exam/${exam.attempt.id}/play`
-                      : exam.attempt
-                        ? `/hasil/${exam.attempt.id}`
-                        : `/exam/${exam.id}/rules`
-                  }
-                  className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold"
+            <h2 className="text-lg font-bold">
+              Ujian Simulasi Tahdid Mustawa Saya
+            </h2>
+            {myExams.map((exam) => {
+              const notOpenYet = Boolean(
+                nowMs !== null &&
+                  exam.startTime &&
+                  nowMs < new Date(exam.startTime).getTime()
+              );
+              const closed = Boolean(
+                nowMs !== null &&
+                  exam.endTime &&
+                  nowMs > new Date(exam.endTime).getTime()
+              );
+              const scheduleText = notOpenYet
+                ? `Dibuka ${new Date(exam.startTime as string).toLocaleString("id-ID")}`
+                : closed
+                  ? "Jadwal sudah berakhir"
+                  : exam.startTime && exam.endTime
+                    ? `${new Date(exam.startTime).toLocaleString("id-ID")} — ${new Date(exam.endTime).toLocaleString("id-ID")}`
+                    : exam.endTime
+                      ? `Berakhir ${new Date(exam.endTime).toLocaleString("id-ID")}`
+                      : exam.startTime
+                        ? `Mulai ${new Date(exam.startTime).toLocaleString("id-ID")}`
+                        : "Sesuai jadwal aktif";
+              const isInProgressAndOpen =
+                exam.attempt?.status === "IN_PROGRESS" && !closed;
+              return (
+                <div
+                  key={exam.id}
+                  className="bg-white border border-zinc-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
-                  <PlayCircle className="w-4 h-4" />
-                  {exam.attempt?.status === "IN_PROGRESS"
-                    ? "Lanjutkan Mengerjakan"
-                    : exam.attempt
-                      ? "Lihat Hasil"
-                      : "Mulai Ujian"}
-                </Link>
-              </div>
-            ))}
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-green-100 text-green-800">
+                        Simulasi Tahdid Mustawa
+                      </span>
+                      <span className="text-xs text-zinc-500">
+                        {exam.level.name}
+                      </span>
+                      <span
+                        className={`text-xs flex items-center gap-1 ${
+                          closed
+                            ? "text-red-600 font-semibold"
+                            : "text-zinc-500"
+                        }`}
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        {scheduleText}
+                      </span>
+                    </div>
+                    <h3 className="font-bold text-zinc-900 mt-1.5">
+                      {exam.title}
+                    </h3>
+                    <p className="text-xs text-zinc-500 mt-0.5">
+                      {exam.maharohs.length} maharoh:{" "}
+                      {exam.maharohs
+                        .map((m) => `${m.name} (${m.minutes} mnt)`)
+                        .join(" • ")}
+                    </p>
+                    {exam.attempt &&
+                      exam.attempt.status !== "IN_PROGRESS" && (
+                        <p className="text-xs text-zinc-600 mt-1">
+                          Skor terakhir:{" "}
+                          <strong>{exam.attempt.finalScore}</strong>
+                        </p>
+                      )}
+                  </div>
+                  {isInProgressAndOpen ? (
+                    <Link
+                      href={`/exam/${exam.attempt!.id}/play`}
+                      className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-zinc-950 text-xs font-bold"
+                    >
+                      <PlayCircle className="w-4 h-4" />
+                      Lanjutkan Mengerjakan
+                    </Link>
+                  ) : exam.attempt ? (
+                    <Link
+                      href={`/hasil/${exam.attempt.id}`}
+                      className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-xs font-bold"
+                    >
+                      <PlayCircle className="w-4 h-4" />
+                      Lihat Hasil
+                    </Link>
+                  ) : notOpenYet || closed ? (
+                    <span className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-200 text-zinc-500 text-xs font-bold cursor-not-allowed">
+                      <Clock className="w-4 h-4" />
+                      {notOpenYet ? "Belum Dibuka" : "Jadwal Berakhir"}
+                    </span>
+                  ) : (
+                    <Link
+                      href={`/exam/${exam.id}/rules`}
+                      className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold"
+                    >
+                      <PlayCircle className="w-4 h-4" />
+                      Mulai Ujian
+                    </Link>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -269,7 +326,7 @@ export default function SimulasiPage() {
           >
             <h2 className="text-lg font-bold flex items-center gap-2">
               <UserPlus className="w-5 h-5 text-yellow-600" />
-              Daftar Simulasi
+              Daftar Simulasi Tahdid Mustawa
             </h2>
 
             {error && (
@@ -409,7 +466,7 @@ export default function SimulasiPage() {
               disabled={submitting || levelsLoading}
               className="w-full px-4 py-3 rounded-xl bg-yellow-600 hover:bg-yellow-500 text-white text-sm font-bold transition cursor-pointer disabled:opacity-50"
             >
-              {submitting ? "Mendaftar..." : "Daftar Simulasi (Gratis)"}
+              {submitting ? "Mendaftar..." : "Daftar Simulasi Tahdid Mustawa"}
             </button>
 
             <p className="text-xs text-zinc-500 text-center">

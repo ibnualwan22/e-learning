@@ -52,6 +52,12 @@ export default function ExamRulesPage({
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 10000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     async function load() {
@@ -69,6 +75,9 @@ export default function ExamRulesPage({
         setExam(data.exam);
         setRegistrationStatus(data.registration?.status ?? null);
         setAttemptStatus(data.attempt?.status ?? null);
+        setNowMs(
+          data.serverTime ? new Date(data.serverTime).getTime() : Date.now()
+        );
         if (data.attempt?.status === "IN_PROGRESS") {
           router.replace(`/exam/${data.attempt.id}/play`);
           return;
@@ -149,6 +158,16 @@ export default function ExamRulesPage({
   );
   const totalMinutes = exam.maharohs.reduce((sum, m) => sum + m.minutes, 0);
   const notVerified = registrationStatus !== "VERIFIED";
+  const notOpenYet = Boolean(
+    nowMs !== null &&
+      exam.startTime &&
+      nowMs < new Date(exam.startTime).getTime()
+  );
+  const scheduleClosed = Boolean(
+    nowMs !== null &&
+      exam.endTime &&
+      nowMs > new Date(exam.endTime).getTime()
+  );
 
   return (
     <div className="min-h-screen bg-zinc-100 py-8 px-4 sm:px-6 flex items-center justify-center">
@@ -168,8 +187,10 @@ export default function ExamRulesPage({
             <p className="text-sm text-zinc-200/80 mt-2">{exam.description}</p>
           )}
           <p className="text-xs text-amber-300 mt-2">
-            {exam.mode === "SIMULASI" ? "Simulasi TOAFL" : "TOAFL Champion"} •{" "}
-            {exam.level.name}
+            {exam.mode === "SIMULASI"
+              ? "Simulasi Tahdid Mustawa"
+              : "TOAFL Champion"}{" "}
+            • {exam.level.name}
           </p>
         </div>
 
@@ -238,11 +259,21 @@ export default function ExamRulesPage({
             </div>
           </div>
 
-          {exam.mode === "CHAMPION" && (exam.startTime || exam.endTime) && (
-            <div className="flex items-start gap-2 text-sm text-zinc-700 bg-amber-50 border border-amber-200 rounded-xl p-4">
-              <CalendarDays className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          {(exam.startTime || exam.endTime) && (
+            <div
+              className={`flex items-start gap-2 text-sm rounded-xl p-4 border ${
+                scheduleClosed
+                  ? "text-red-800 bg-red-50 border-red-200"
+                  : "text-zinc-700 bg-amber-50 border-amber-200"
+              }`}
+            >
+              <CalendarDays
+                className={`w-4 h-4 shrink-0 mt-0.5 ${
+                  scheduleClosed ? "text-red-600" : "text-amber-600"
+                }`}
+              />
               <span>
-                Jadwal champion:{" "}
+                Jadwal ujian:{" "}
                 <strong>
                   {exam.startTime
                     ? new Date(exam.startTime).toLocaleString("id-ID")
@@ -254,6 +285,17 @@ export default function ExamRulesPage({
                     ? new Date(exam.endTime).toLocaleString("id-ID")
                     : "—"}
                 </strong>
+                {notOpenYet && (
+                  <span className="block text-xs font-semibold text-amber-800 mt-1">
+                    Ujian belum dibuka. Tombol mulai akan aktif saat waktu mulai
+                    tiba.
+                  </span>
+                )}
+                {scheduleClosed && (
+                  <span className="block text-xs font-semibold text-red-700 mt-1">
+                    Waktu ujian sudah berakhir sesuai jadwal.
+                  </span>
+                )}
               </span>
             </div>
           )}
@@ -288,11 +330,12 @@ export default function ExamRulesPage({
                 yang dijawab benar. Skor per maharoh dan total tampil setelah
                 semua maharoh selesai.
               </p>
-              {exam.mode === "SIMULASI" && exam.autoSubmitOnViolation && (
+              {exam.autoSubmitOnViolation && (
                 <p>
-                  6. Mode simulasi: bila terdeteksi pelanggaran (pindah tab /
-                  aplikasi mengambang), maharoh yang sedang berjalan akan
-                  di-submit otomatis.
+                  6. Pengawasan pelanggaran aktif: bila terdeteksi pelanggaran
+                  (pindah tab / jendela kehilangan fokus), pelanggaran pertama
+                  memunculkan peringatan dan pelanggaran kedua pada maharoh yang
+                  sama akan meng-submit maharoh secara otomatis.
                 </p>
               )}
             </div>
@@ -300,8 +343,11 @@ export default function ExamRulesPage({
 
           {notVerified && (
             <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium">
-              Pendaftaranmu untuk {exam.mode === "SIMULASI" ? "simulasi" : "champion"} level{" "}
-              {exam.level.name} belum terverifikasi
+              Pendaftaranmu untuk{" "}
+              {exam.mode === "SIMULASI"
+                ? "Simulasi Tahdid Mustawa"
+                : "champion"}{" "}
+              level {exam.level.name} belum terverifikasi
               {registrationStatus ? ` (status: ${registrationStatus})` : ""}.
               Selesaikan pendaftaran dulu sebelum memulai ujian.
             </div>
@@ -344,13 +390,21 @@ export default function ExamRulesPage({
             <div className="flex flex-col sm:flex-row items-center justify-end gap-3 pt-2">
               <button
                 type="button"
-                disabled={!agreed || starting || notVerified}
+                disabled={
+                  !agreed || starting || notVerified || notOpenYet || scheduleClosed
+                }
                 onClick={handleStartExam}
                 className="w-full sm:w-auto px-8 py-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-zinc-700/25 transition cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>
-                  {starting ? "Memulai Waktu Ujian..." : "Mulai Kerjakan Sekarang"}
+                  {scheduleClosed
+                    ? "Waktu Ujian Berakhir"
+                    : notOpenYet
+                      ? "Belum Dibuka"
+                      : starting
+                        ? "Memulai Waktu Ujian..."
+                        : "Mulai Kerjakan Sekarang"}
                 </span>
               </button>
             </div>

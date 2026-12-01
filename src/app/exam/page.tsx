@@ -68,8 +68,10 @@ export default function ParticipantDashboardPage() {
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [attempts, setAttempts] = useState<AttemptItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [nowMs, setNowMs] = useState<number | null>(null);
 
   useEffect(() => {
+    let active = true;
     async function load() {
       try {
         const res = await fetch("/api/exam/state");
@@ -78,17 +80,52 @@ export default function ParticipantDashboardPage() {
           return;
         }
         const data = await res.json();
+        if (!active) return;
         setUser(data.user);
         setExams(data.exams || []);
         setAttempts(data.attempts || []);
+        setNowMs(
+          data.serverTime ? new Date(data.serverTime).getTime() : Date.now()
+        );
       } catch {
         // ignore
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
-    load();
+    void load();
+    const tick = setInterval(() => setNowMs(Date.now()), 10000);
+    return () => {
+      active = false;
+      clearInterval(tick);
+    };
   }, [router]);
+
+  // Bila ada ujian IN_PROGRESS yang melewati endTime saat santri berada
+  // di portal, muat ulang state agar server otomatis menandai TIME_UP.
+  const hasExpiredInProgress =
+    nowMs !== null &&
+    exams.some(
+      (e) =>
+        e.attempt?.status === "IN_PROGRESS" &&
+        e.endTime !== null &&
+        nowMs >= new Date(e.endTime).getTime()
+    );
+  useEffect(() => {
+    if (!hasExpiredInProgress) return;
+    let active = true;
+    void fetch("/api/exam/state")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setExams(data.exams || []);
+        setAttempts(data.attempts || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [hasExpiredInProgress]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -103,20 +140,32 @@ export default function ParticipantDashboardPage() {
   }
 
   function examScheduleLabel(exam: ExamItem) {
-    if (exam.mode !== "CHAMPION") return "Kapan saja";
-    const now = new Date();
-    if (exam.startTime && now < new Date(exam.startTime)) {
+    if (
+      nowMs !== null &&
+      exam.startTime &&
+      nowMs < new Date(exam.startTime).getTime()
+    ) {
       return `Dibuka ${new Date(exam.startTime).toLocaleString("id-ID")}`;
     }
-    if (exam.endTime && now > new Date(exam.endTime)) {
-      return "Jadwal sudah lewat";
+    if (
+      nowMs !== null &&
+      exam.endTime &&
+      nowMs > new Date(exam.endTime).getTime()
+    ) {
+      return "Jadwal sudah berakhir";
     }
     if (exam.startTime && exam.endTime) {
       return `${new Date(exam.startTime).toLocaleString("id-ID")} — ${new Date(
         exam.endTime
       ).toLocaleString("id-ID")}`;
     }
-    return "Jadwal menyusul";
+    if (exam.endTime) {
+      return `Berakhir ${new Date(exam.endTime).toLocaleString("id-ID")}`;
+    }
+    if (exam.startTime) {
+      return `Mulai ${new Date(exam.startTime).toLocaleString("id-ID")}`;
+    }
+    return exam.mode === "CHAMPION" ? "Jadwal menyusul" : "Sesuai jadwal aktif";
   }
 
   if (loading) {
@@ -257,7 +306,7 @@ export default function ParticipantDashboardPage() {
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-green-600 hover:bg-green-500 text-white text-sm font-bold"
                 >
                   <GraduationCap className="w-4 h-4" />
-                  Daftar Simulasi (Gratis)
+                  Daftar Simulasi Tahdid Mustawa
                 </Link>
                 <Link
                   href="/champion"
@@ -270,89 +319,118 @@ export default function ParticipantDashboardPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4">
-              {exams.map((exam) => (
-                <div
-                  key={exam.id}
-                  className="bg-white rounded-xl border border-zinc-200 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
-                          exam.mode === "SIMULASI"
-                            ? "bg-green-100 text-green-800"
-                            : "bg-yellow-100 text-yellow-800"
-                        }`}
-                      >
-                        {exam.mode === "SIMULASI"
-                          ? "Simulasi"
-                          : "TOAFL Champion"}
-                      </span>
-                      <span className="text-xs text-zinc-500">
-                        {exam.level.name}
-                      </span>
-                      <span className="text-xs text-zinc-500 flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5" />
-                        {examScheduleLabel(exam)}
-                      </span>
+              {exams.map((exam) => {
+                const notOpenYet = Boolean(
+                  nowMs !== null &&
+                    exam.startTime &&
+                    nowMs < new Date(exam.startTime).getTime()
+                );
+                const closed = Boolean(
+                  nowMs !== null &&
+                    exam.endTime &&
+                    nowMs > new Date(exam.endTime).getTime()
+                );
+                return (
+                  <div
+                    key={exam.id}
+                    className="bg-white rounded-xl border border-zinc-200 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                            exam.mode === "SIMULASI"
+                              ? "bg-green-100 text-green-800"
+                              : "bg-yellow-100 text-yellow-800"
+                          }`}
+                        >
+                          {exam.mode === "SIMULASI"
+                            ? "Simulasi Tahdid Mustawa"
+                            : "TOAFL Champion"}
+                        </span>
+                        <span className="text-xs text-zinc-500">
+                          {exam.level.name}
+                        </span>
+                        <span
+                          className={`text-xs flex items-center gap-1 ${
+                            closed
+                              ? "text-red-600 font-semibold"
+                              : "text-zinc-500"
+                          }`}
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          {examScheduleLabel(exam)}
+                        </span>
+                      </div>
+
+                      <h3 className="text-base font-bold text-zinc-900">
+                        {exam.title}
+                      </h3>
+                      {exam.description && (
+                        <p className="text-xs text-zinc-600">
+                          {exam.description}
+                        </p>
+                      )}
+                      <p className="text-xs text-zinc-500">
+                        {exam.maharohs.length} maharoh:{" "}
+                        {exam.maharohs
+                          .map((m) => `${m.name} (${m.minutes} mnt)`)
+                          .join(" • ")}
+                      </p>
+                      {exam.attempt && exam.attempt.status !== "IN_PROGRESS" && (
+                        <p className="text-xs text-zinc-600 flex items-center gap-1">
+                          <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                          Skor terakhir:{" "}
+                          <strong>{exam.attempt.finalScore} / 100</strong>
+                        </p>
+                      )}
                     </div>
 
-                    <h3 className="text-base font-bold text-zinc-900">
-                      {exam.title}
-                    </h3>
-                    {exam.description && (
-                      <p className="text-xs text-zinc-600">
-                        {exam.description}
-                      </p>
-                    )}
-                    <p className="text-xs text-zinc-500">
-                      {exam.maharohs.length} maharoh:{" "}
-                      {exam.maharohs
-                        .map((m) => `${m.name} (${m.minutes} mnt)`)
-                        .join(" • ")}
-                    </p>
-                    {exam.attempt && exam.attempt.status !== "IN_PROGRESS" && (
-                      <p className="text-xs text-zinc-600 flex items-center gap-1">
-                        <Trophy className="w-3.5 h-3.5 text-amber-500" />
-                        Skor terakhir:{" "}
-                        <strong>{exam.attempt.finalScore} / 100</strong>
-                      </p>
-                    )}
+                    <div>
+                      {exam.attempt?.status === "IN_PROGRESS" && !closed ? (
+                        <button
+                          onClick={() =>
+                            router.push(`/exam/${exam.attempt?.id}/play`)
+                          }
+                          className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                        >
+                          <PlayCircle className="w-4 h-4" />
+                          <span>Lanjutkan Mengerjakan</span>
+                        </button>
+                      ) : exam.attempt ? (
+                        <button
+                          onClick={() =>
+                            router.push(`/hasil/${exam.attempt?.id}`)
+                          }
+                          className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          <span>Lihat Hasil</span>
+                        </button>
+                      ) : notOpenYet || closed ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-zinc-200 text-zinc-500 font-bold text-xs flex items-center justify-center gap-1.5 cursor-not-allowed"
+                        >
+                          <Clock className="w-4 h-4" />
+                          <span>
+                            {notOpenYet ? "Belum Dibuka" : "Jadwal Berakhir"}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => router.push(`/exam/${exam.id}/rules`)}
+                          className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                        >
+                          <PlayCircle className="w-4 h-4" />
+                          <span>Mulai Ujian</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-
-                  <div>
-                    {exam.attempt?.status === "IN_PROGRESS" ? (
-                      <button
-                        onClick={() =>
-                          router.push(`/exam/${exam.attempt?.id}/play`)
-                        }
-                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                      >
-                        <PlayCircle className="w-4 h-4" />
-                        <span>Lanjutkan Mengerjakan</span>
-                      </button>
-                    ) : exam.attempt ? (
-                      <button
-                        onClick={() =>
-                          router.push(`/hasil/${exam.attempt?.id}`)
-                        }
-                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                        <span>Lihat Hasil</span>
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => router.push(`/exam/${exam.id}/rules`)}
-                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                      >
-                        <PlayCircle className="w-4 h-4" />
-                        <span>Mulai Ujian</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -386,7 +464,7 @@ export default function ParticipantDashboardPage() {
                       </span>
                       <span className="text-xs text-zinc-500">
                         {att.exam.mode === "SIMULASI"
-                          ? "Simulasi"
+                          ? "Simulasi Tahdid Mustawa"
                           : "TOAFL Champion"}{" "}
                         • {att.exam.level.name}
                       </span>

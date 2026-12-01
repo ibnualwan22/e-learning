@@ -61,21 +61,19 @@ export async function POST(req: Request) {
       );
     }
 
-    // Champion: tegakkan jadwal tetap.
+    // Tegakkan jadwal mulai & berakhir untuk semua mode (Simulasi & Champion).
     const now = new Date();
-    if (exam.mode === "CHAMPION") {
-      if (exam.startTime && now < exam.startTime) {
-        return NextResponse.json(
-          { error: "Ujian champion belum dibuka sesuai jadwal." },
-          { status: 403 }
-        );
-      }
-      if (exam.endTime && now > exam.endTime) {
-        return NextResponse.json(
-          { error: "Ujian champion sudah ditutup sesuai jadwal." },
-          { status: 403 }
-        );
-      }
+    if (exam.startTime && now < exam.startTime) {
+      return NextResponse.json(
+        { error: "Ujian belum dibuka sesuai jadwal." },
+        { status: 403 }
+      );
+    }
+    if (exam.endTime && now > exam.endTime) {
+      return NextResponse.json(
+        { error: "Waktu ujian sudah berakhir sesuai jadwal." },
+        { status: 403 }
+      );
     }
 
     const existing = await prisma.attempt.findFirst({
@@ -125,7 +123,13 @@ export async function POST(req: Request) {
     });
 
     const first = exam.maharohs[0];
-    await startSection(attempt.id, exam.levelId, first.maharoh.name, first);
+    await startSection(
+      attempt.id,
+      exam.levelId,
+      first.maharoh.name,
+      first,
+      exam.endTime
+    );
 
     const state = await buildAttemptState(attempt.id);
     return NextResponse.json({

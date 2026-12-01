@@ -127,13 +127,9 @@ export default function AdminExamsPage() {
 
   function handleModeChange(next: "SIMULASI" | "CHAMPION") {
     setMode(next);
-    // Default auto-submit mengikuti mode (plan §6): Simulasi ya,
-    // Champion tidak — admin tetap bisa mengubahnya manual.
+    // Default auto-submit mengikuti mode: Simulasi ya, Champion tidak —
+    // admin tetap bisa mengubahnya manual.
     setAutoSubmit(next === "SIMULASI");
-    if (next === "SIMULASI") {
-      setStartTime("");
-      setEndTime("");
-    }
   }
 
   function openCreateModal() {
@@ -244,7 +240,7 @@ export default function AdminExamsPage() {
       setError("Menit tiap maharoh minimal 1");
       return;
     }
-    if (mode === "CHAMPION" && startTime && endTime && endTime <= startTime) {
+    if (startTime && endTime && endTime <= startTime) {
       setError("Waktu selesai harus setelah waktu mulai");
       return;
     }
@@ -265,8 +261,8 @@ export default function AdminExamsPage() {
             isActive,
             autoSubmitOnViolation: autoSubmit,
             certificateReleased: certReleased,
-            startTime: mode === "CHAMPION" ? startTime || null : null,
-            endTime: mode === "CHAMPION" ? endTime || null : null,
+            startTime: startTime ? new Date(startTime).toISOString() : null,
+            endTime: endTime ? new Date(endTime).toISOString() : null,
             maharohs: rows.map((r, idx) => ({
               maharohId: r.maharohId,
               orderIndex: idx,
@@ -315,8 +311,9 @@ export default function AdminExamsPage() {
             Exam TOAFL
           </h1>
           <p className="text-sm text-zinc-500 mt-1">
-            Buat exam Simulasi atau Champion per level. Atur maharoh beserta
-            urutan, menit, jumlah soal, dan pengulangan audio.
+            Buat exam Simulasi Tahdid Mustawa atau Champion per level. Atur
+            jadwal mulai/berakhir, maharoh, menit, jumlah soal, dan pengulangan
+            audio.
           </p>
         </div>
         <button
@@ -374,7 +371,9 @@ export default function AdminExamsPage() {
                           : "bg-yellow-100 text-yellow-800"
                       }`}
                     >
-                      {exam.mode === "SIMULASI" ? "Simulasi" : "Champion"}
+                      {exam.mode === "SIMULASI"
+                        ? "Simulasi Tahdid Mustawa"
+                        : "Champion"}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-zinc-600 whitespace-nowrap">
@@ -389,13 +388,13 @@ export default function AdminExamsPage() {
                     ))}
                   </td>
                   <td className="px-4 py-3 text-zinc-600 whitespace-nowrap">
-                    {exam.mode === "SIMULASI" ? (
-                      "Kapan saja"
-                    ) : (
+                    {exam.startTime || exam.endTime ? (
                       <>
                         <div>{fmtDate(exam.startTime)}</div>
                         <div>s.d. {fmtDate(exam.endTime)}</div>
                       </>
+                    ) : (
+                      "Tanpa batas jadwal"
                     )}
                   </td>
                   <td className="px-4 py-3">
@@ -464,7 +463,7 @@ export default function AdminExamsPage() {
                 <input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="mis. Simulasi TOAFL Level 1"
+                  placeholder="mis. Simulasi Tahdid Mustawa Level 1"
                   className="w-full px-3 py-2.5 rounded-xl border border-zinc-300 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-yellow-500"
                 />
               </div>
@@ -476,7 +475,7 @@ export default function AdminExamsPage() {
                 <input
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="mis. Simulasi latihan untuk santri Markaz Arabiyah"
+                  placeholder="mis. Ujian Simulasi Tahdid Mustawa Markaz Arabiyah"
                   className="w-full px-3 py-2.5 rounded-xl border border-zinc-300 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-yellow-500"
                 />
               </div>
@@ -493,7 +492,7 @@ export default function AdminExamsPage() {
                     }
                     className="w-full px-3 py-2.5 rounded-xl border border-zinc-300 text-sm text-zinc-900 bg-white focus:outline-none focus:ring-2 focus:ring-yellow-500"
                   >
-                    <option value="SIMULASI">Simulasi</option>
+                    <option value="SIMULASI">Simulasi Tahdid Mustawa</option>
                     <option value="CHAMPION">TOAFL Champion</option>
                   </select>
                 </div>
@@ -516,32 +515,30 @@ export default function AdminExamsPage() {
                 </div>
               </div>
 
-              {mode === "CHAMPION" && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-700 mb-1">
-                      Mulai (opsional)
-                    </label>
-                    <input
-                      type="datetime-local"
-                      value={startTime}
-                      onChange={(e) => setStartTime(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-zinc-300 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-yellow-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-700 mb-1">
-                      Selesai (opsional)
-                    </label>
-                    <input
-                      type="datetime-local"
-                      value={endTime}
-                      onChange={(e) => setEndTime(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-zinc-300 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-yellow-500"
-                    />
-                  </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-zinc-700 mb-1">
+                    Waktu Mulai (opsional)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-zinc-300 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-yellow-500"
+                  />
                 </div>
-              )}
+                <div>
+                  <label className="block text-xs font-bold text-zinc-700 mb-1">
+                    Waktu Berakhir (opsional — otomatis tutup ujian)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-zinc-300 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-yellow-500"
+                  />
+                </div>
+              </div>
 
               <div className="flex flex-wrap gap-4">
                 <label className="flex items-center gap-2 text-sm text-zinc-900 cursor-pointer">
@@ -560,8 +557,8 @@ export default function AdminExamsPage() {
                     onChange={(e) => setAutoSubmit(e.target.checked)}
                     className="w-4 h-4 accent-yellow-600"
                   />
-                  Auto-submit saat pelanggaran (default: Simulasi ya, Champion
-                  tidak)
+                  Auto-submit saat pelanggaran (peringatan ke-1, auto-submit pada
+                  pelanggaran ke-2; tidak dicentang = hanya dicatat)
                 </label>
                 {mode === "CHAMPION" && (
                   <label className="flex items-center gap-2 text-sm text-zinc-900 cursor-pointer">

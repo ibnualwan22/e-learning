@@ -95,10 +95,11 @@ export async function PUT(
       );
     }
 
-    const finalMode = mode ?? existing.mode;
     const start = parseOptionalDate(startTime);
     const end = parseOptionalDate(endTime);
-    if (start && end && end <= start) {
+    const effectiveStart = startTime !== undefined ? start : existing.startTime;
+    const effectiveEnd = endTime !== undefined ? end : existing.endTime;
+    if (effectiveStart && effectiveEnd && effectiveEnd <= effectiveStart) {
       return NextResponse.json(
         { error: "Waktu selesai harus setelah waktu mulai" },
         { status: 400 }
@@ -203,17 +204,9 @@ export async function PUT(
           ...(mode !== undefined ? { mode } : {}),
           ...(levelId !== undefined ? { levelId } : {}),
           ...(isActive !== undefined ? { isActive: Boolean(isActive) } : {}),
-          // Jadwal hanya berlaku untuk Champion.
-          ...(finalMode === "CHAMPION"
-            ? {
-                ...(startTime !== undefined ? { startTime: start } : {}),
-                ...(endTime !== undefined ? { endTime: end } : {}),
-              }
-            : {
-                ...(startTime !== undefined || endTime !== undefined
-                  ? { startTime: null, endTime: null }
-                  : {}),
-              }),
+          // Jadwal mulai & berakhir berlaku untuk semua mode (Simulasi & Champion).
+          ...(startTime !== undefined ? { startTime: start } : {}),
+          ...(endTime !== undefined ? { endTime: end } : {}),
           ...(autoSubmitOnViolation !== undefined
             ? { autoSubmitOnViolation: Boolean(autoSubmitOnViolation) }
             : {}),

@@ -159,9 +159,9 @@ export async function POST(req: Request) {
         mode,
         levelId,
         isActive: isActive === undefined ? false : Boolean(isActive),
-        // Jadwal hanya berlaku untuk Champion; Simulasi null = kapan saja.
-        startTime: mode === "CHAMPION" ? start : null,
-        endTime: mode === "CHAMPION" ? end : null,
+        // Jadwal mulai & berakhir berlaku untuk semua mode (Simulasi & Champion).
+        startTime: start,
+        endTime: end,
         autoSubmitOnViolation:
           autoSubmitOnViolation === undefined
             ? mode === "SIMULASI"
