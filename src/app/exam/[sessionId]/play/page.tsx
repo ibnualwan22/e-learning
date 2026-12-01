@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useState, useCallback, use, useRef, useMemo } from "react";
+import {
+  useEffect,
+  useState,
+  useCallback,
+  use,
+  useRef,
+  useMemo,
+  useSyncExternalStore,
+} from "react";
 import { renderRichText } from "@/lib/safeHtml";
 import { getTextDirection } from "@/lib/text-direction";
 import { normalizeSectionScore } from "@/lib/toafl-score";
@@ -171,6 +179,59 @@ async function flushPendingForAttempt(attemptId: string): Promise<boolean> {
   );
 }
 
+function saveLocalPendingAnswer(
+  attemptId: string,
+  questionId: string,
+  selectedOptionId: string | null,
+  isDoubtful: boolean
+): number {
+  const now = Date.now();
+  const local = readLocalAnswers(attemptId);
+  local[questionId] = {
+    selectedOptionId,
+    isDoubtful,
+    saved: false,
+    updatedAt: now,
+  };
+  writeLocalAnswers(attemptId, local);
+  return now;
+}
+
+function startAudioPlayback(
+  cache: Record<string, HTMLAudioElement>,
+  url: string,
+  onEnded: () => void,
+  onError: () => void
+): Promise<void> {
+  const el = cache[url] ?? new Audio(url);
+  cache[url] = el;
+  el.currentTime = 0;
+  el.onended = onEnded;
+  el.onerror = onError;
+  return el.play();
+}
+
+function subscribeFullscreen(callback: () => void) {
+  document.addEventListener("fullscreenchange", callback);
+  return () => document.removeEventListener("fullscreenchange", callback);
+}
+
+function getFullscreenSnapshot() {
+  return Boolean(document.fullscreenElement);
+}
+
+function noopSubscribe() {
+  return () => {};
+}
+
+function getFullscreenSupportedSnapshot() {
+  return "requestFullscreen" in document.documentElement;
+}
+
+function getFalseSnapshot() {
+  return false;
+}
+
 // TOAFL Fase 4 — halaman ujian per maharoh. Folder tetap [sessionId]
 // (warisan Olimpiade) tapi param-nya adalah ID Attempt TOAFL.
 export default function ExamPlayPage({
@@ -209,7 +270,6 @@ export default function ExamPlayPage({
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isTimeUp, setIsTimeUp] = useState(false);
   const [playingUrl, setPlayingUrl] = useState<string | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
   // TOAFL Fase 5 — pemberitahuan penutupan otomatis karena pelanggaran.
@@ -221,9 +281,28 @@ export default function ExamPlayPage({
   const [showNumberSheet, setShowNumberSheet] = useState(false);
   // Fullscreen ala Siakad Usbu (khusus SIMULASI): dilacak lewat event
   // fullscreenchange; iPhone Safari tidak mendukung API ini (nilai tetap false).
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [fullscreenSupported, setFullscreenSupported] = useState(false);
-  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+  const isFullscreen = useSyncExternalStore(
+    subscribeFullscreen,
+    getFullscreenSnapshot,
+    getFalseSnapshot
+  );
+  const fullscreenSupported = useSyncExternalStore(
+    noopSubscribe,
+    getFullscreenSupportedSnapshot,
+    getFalseSnapshot
+  );
+  const wakeLockRef = useRef<{
+    release: () => Promise<void>;
+    released: boolean;
+    addEventListener: (type: string, listener: () => void) => void;
+  } | null>(null);
+
+  const attemptIdVal = attempt?.id ?? null;
+  const attemptStatus = attempt?.status;
+  const isTimeUp =
+    attemptStatus === "IN_PROGRESS" &&
+    remainingSeconds !== null &&
+    remainingSeconds <= 0;
 
   const autoSubmitRef = useRef(false);
   const autoSubmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -291,10 +370,14 @@ export default function ExamPlayPage({
             Math.max(0, Math.floor((expiry - serverNow) / 1000))
           );
           if (isNewSection) {
-            // Baru masuk maharoh (atau pindah maharoh): mulai dari soal 1
-            // dan buka lagi teks bacaan.
+            // Baru masuk maharoh (atau pindah maharoh): mulai dari soal 1,
+            // buka lagi teks bacaan, dan bersihkan peringatan maharoh lama.
             setCurrentIdx(0);
             setPassageOpen(true);
+            setViolationWarning(null);
+            setSubmitError(null);
+            setAudioError(null);
+            setPlayingUrl(null);
           } else {
             // Sinkronisasi berkala di maharoh yang sama: pertahankan
             // posisi soal, jepit saja bila jumlah soal menyusut.
@@ -341,9 +424,9 @@ export default function ExamPlayPage({
     void loadState(false);
   }, [loadState]);
 
-  // Preload semua audio maharoh berjalan saat section dimuat, supaya
-  // putaran pertama tidak macet. Durasi dibaca dari metadata elemen yang
-  // sama (untuk label "Durasi ±N mnt" di kotak audio).
+  // Muat metadata audio saja (bukan preload="auto") supaya tidak mengunduh
+  // semua file audio sekaligus saat halaman dibuka, namun label durasi
+  // ("Durasi ±N mnt") tetap terbaca. Hentikan audio bila section berubah.
   const [audioDurations, setAudioDurations] = useState<
     Record<string, number>
   >({});
@@ -355,11 +438,12 @@ export default function ExamPlayPage({
         if (o.audioUrl) urls.add(o.audioUrl);
       }
     }
+    const cache = audioElsRef.current;
     for (const url of urls) {
-      let el = audioElsRef.current[url];
+      let el = cache[url];
       if (!el) {
         el = new Audio(url);
-        el.preload = "auto";
+        el.preload = "metadata";
         el.addEventListener("loadedmetadata", () => {
           if (Number.isFinite(el.duration) && el.duration > 0) {
             setAudioDurations((prev) =>
@@ -369,14 +453,21 @@ export default function ExamPlayPage({
             );
           }
         });
-        audioElsRef.current[url] = el;
-      }
-      if (Number.isFinite(el.duration) && el.duration > 0) {
-        setAudioDurations((prev) =>
-          prev[url] === el.duration ? prev : { ...prev, [url]: el.duration }
-        );
+        cache[url] = el;
+      } else if (Number.isFinite(el.duration) && el.duration > 0) {
+        const dur = el.duration;
+        queueMicrotask(() => {
+          setAudioDurations((prev) =>
+            prev[url] === dur ? prev : { ...prev, [url]: dur }
+          );
+        });
       }
     }
+    return () => {
+      for (const el of Object.values(cache)) {
+        el.pause();
+      }
+    };
   }, [questions, currentSectionId]);
 
   // Reset penanda waktu habis saat attempt/section berganti.
@@ -384,20 +475,17 @@ export default function ExamPlayPage({
     autoSubmitRef.current = false;
     violationSuppressedRef.current = false;
     violationReportedRef.current = new Set();
-    setIsTimeUp(false);
-    setViolationWarning(null);
-    setSubmitError(null);
-  }, [attempt?.id, currentSectionId]);
+  }, [attemptIdVal, currentSectionId]);
 
   const handleSubmitSection = useCallback(async () => {
-    if (submitting || !attempt) return;
+    if (submitting || !attemptIdVal) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
       const res = await fetch("/api/exam/submit-section", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ attemptId: attempt.id }),
+        body: JSON.stringify({ attemptId: attemptIdVal }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -408,7 +496,7 @@ export default function ExamPlayPage({
       }
       setShowConfirmModal(false);
       try {
-        window.localStorage.removeItem(localAnswersKey(attempt.id));
+        window.localStorage.removeItem(localAnswersKey(attemptIdVal));
       } catch {
         // abaikan
       }
@@ -419,31 +507,17 @@ export default function ExamPlayPage({
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, attempt, loadState]);
+  }, [submitting, attemptIdVal, loadState]);
 
   // Countdown timer maharoh berjalan (tampilan saja — penegakan di server).
+  // Satu interval per section (tidak dibuat ulang setiap detik).
+  const hasTimeLeft =
+    attemptStatus === "IN_PROGRESS" &&
+    remainingSeconds !== null &&
+    remainingSeconds > 0;
+
   useEffect(() => {
-    if (!attempt || attempt.status !== "IN_PROGRESS" || remainingSeconds === null) {
-      return;
-    }
-    if (remainingSeconds <= 0) {
-      setIsTimeUp(true);
-      if (!autoSubmitRef.current) {
-        autoSubmitRef.current = true;
-        // Penutupan karena waktu habis bukan pelanggaran — jangan
-        // laporkan blur/reload di momen ini sebagai pelanggaran.
-        violationSuppressedRef.current = true;
-        // Sekali saja, tanpa pengulangan otomatis.
-        autoSubmitTimerRef.current = setTimeout(() => {
-          void handleSubmitSection();
-        }, 500);
-      }
-      return () => {
-        if (autoSubmitTimerRef.current) {
-          clearTimeout(autoSubmitTimerRef.current);
-        }
-      };
-    }
+    if (!hasTimeLeft) return;
     const timer = setInterval(() => {
       setRemainingSeconds((prev) => {
         if (prev === null || prev <= 1) {
@@ -454,17 +528,37 @@ export default function ExamPlayPage({
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [attempt, remainingSeconds, handleSubmitSection]);
+  }, [hasTimeLeft, currentSectionId]);
+
+  // Auto-submit sekali saja ketika waktu habis (remainingSeconds <= 0).
+  useEffect(() => {
+    if (!isTimeUp) return;
+    if (!autoSubmitRef.current) {
+      autoSubmitRef.current = true;
+      // Penutupan karena waktu habis bukan pelanggaran — jangan
+      // laporkan blur/reload di momen ini sebagai pelanggaran.
+      violationSuppressedRef.current = true;
+      // Sekali saja, tanpa pengulangan otomatis.
+      autoSubmitTimerRef.current = setTimeout(() => {
+        void handleSubmitSection();
+      }, 500);
+    }
+    return () => {
+      if (autoSubmitTimerRef.current) {
+        clearTimeout(autoSubmitTimerRef.current);
+      }
+    };
+  }, [isTimeUp, handleSubmitSection]);
 
   // Sinkronisasi state berkala (30 detik) supaya penutupan otomatis
   // dari server (waktu habis) tercermin walau tab sempat tidak aktif.
   useEffect(() => {
-    if (!attempt || attempt.status !== "IN_PROGRESS") return;
+    if (attemptStatus !== "IN_PROGRESS") return;
     const interval = setInterval(() => {
       void loadState(true);
     }, 30000);
     return () => clearInterval(interval);
-  }, [attempt, loadState]);
+  }, [attemptStatus, loadState]);
 
   // TOAFL Fase 5 — laporkan satu pelanggaran ke server. Bila exam
   // auto-submit (SIMULASI), server menutup maharoh berjalan dan
@@ -476,7 +570,7 @@ export default function ExamPlayPage({
       detail: string,
       useBeacon = false
     ) => {
-      if (!attempt || attempt.status !== "IN_PROGRESS" || !currentSectionId)
+      if (!attemptIdVal || attemptStatus !== "IN_PROGRESS" || !currentSectionId)
         return;
       if (violationSuppressedRef.current) return;
       // Runtuhkan gema satu kejadian: blur + visibilitychange (+ pagehide)
@@ -489,7 +583,7 @@ export default function ExamPlayPage({
       violationReportedRef.current.add(key);
 
       const payload = JSON.stringify({
-        attemptId: attempt.id,
+        attemptId: attemptIdVal,
         type,
         detail,
       });
@@ -542,7 +636,7 @@ export default function ExamPlayPage({
         // abaikan — server tetap bisa menutup dari sinkronisasi berkala
       }
     },
-    [attempt, currentSectionId, currentMaharohName, loadState]
+    [attemptIdVal, attemptStatus, currentSectionId, currentMaharohName, loadState]
   );
 
   // Fullscreen ala Siakad Usbu (khusus SIMULASI). Fullscreen diminta dari
@@ -562,17 +656,7 @@ export default function ExamPlayPage({
     }
   }, []);
 
-  useEffect(() => {
-    const onFsChange = () =>
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener("fullscreenchange", onFsChange);
-    setIsFullscreen(Boolean(document.fullscreenElement));
-    setFullscreenSupported("requestFullscreen" in document.documentElement);
-    return () => document.removeEventListener("fullscreenchange", onFsChange);
-  }, []);
-
   // Keluar fullscreen otomatis saat ujian selesai (hasil tampil).
-  const attemptStatus = attempt?.status;
   useEffect(() => {
     if (
       attemptStatus &&
@@ -584,19 +668,34 @@ export default function ExamPlayPage({
     }
   }, [attemptStatus]);
 
-  // Wake Lock ala Siakad Usbu — cegah layar tidur selama ujian.
+  // Wake Lock ala Siakad Usbu — cegah layar tidur selama ujian (termasuk
+  // saat fullscreen). Sentinel yang sudah dilepas sistem dibersihkan dari
+  // ref supaya kunci diminta lagi saat tab kembali terlihat.
   useEffect(() => {
     if (attemptStatus !== "IN_PROGRESS") return;
     let cancelled = false;
     const requestLock = async () => {
       try {
         const nav = navigator as unknown as {
-          wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> };
+          wakeLock?: {
+            request: (t: string) => Promise<{
+              release: () => Promise<void>;
+              released: boolean;
+              addEventListener: (type: string, listener: () => void) => void;
+            }>;
+          };
         };
+        if (wakeLockRef.current?.released) wakeLockRef.current = null;
         if (nav.wakeLock && !wakeLockRef.current) {
           const lock = await nav.wakeLock.request("screen");
-          if (!cancelled) wakeLockRef.current = lock;
-          else void lock.release().catch(() => {});
+          if (cancelled) {
+            void lock.release().catch(() => {});
+            return;
+          }
+          wakeLockRef.current = lock;
+          lock.addEventListener("release", () => {
+            if (wakeLockRef.current === lock) wakeLockRef.current = null;
+          });
         }
       } catch {
         // Tidak didukung / ditolak: lanjut tanpa Wake Lock.
@@ -625,7 +724,7 @@ export default function ExamPlayPage({
   // server/manual di masa depan. Sekali per jenis per maharoh;
   // server juga punya jendela dedup 10 detik.
   useEffect(() => {
-    if (!attempt || attempt.status !== "IN_PROGRESS") return;
+    if (attemptStatus !== "IN_PROGRESS") return;
 
     const onHidden = () => {
       if (document.visibilityState === "hidden") {
@@ -647,15 +746,15 @@ export default function ExamPlayPage({
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("pagehide", onPageHide);
     };
-  }, [attempt, reportViolation]);
+  }, [attemptStatus, reportViolation]);
 
   // Kirim ulang jawaban tertunda: saat kembali online / tab terlihat.
   useEffect(() => {
-    if (!attempt || attempt.status !== "IN_PROGRESS") return;
+    if (!attemptIdVal || attemptStatus !== "IN_PROGRESS") return;
     const flush = () => {
       if (flushingRef.current) return;
       flushingRef.current = true;
-      void flushPendingForAttempt(attempt.id)
+      void flushPendingForAttempt(attemptIdVal)
         .then((allSent) => setSavingStatus(allSent ? "saved" : "error"))
         .finally(() => {
           flushingRef.current = false;
@@ -673,24 +772,51 @@ export default function ExamPlayPage({
       document.removeEventListener("visibilitychange", onVisible);
       clearInterval(interval);
     };
-  }, [attempt]);
+  }, [attemptIdVal, attemptStatus]);
 
   // Bersihkan cadangan lokal begitu attempt selesai.
   useEffect(() => {
-    if (!attempt || attempt.status === "IN_PROGRESS") return;
+    if (!attemptIdVal || attemptStatus === "IN_PROGRESS") return;
     try {
-      window.localStorage.removeItem(localAnswersKey(attempt.id));
+      window.localStorage.removeItem(localAnswersKey(attemptIdVal));
     } catch {
       // abaikan
     }
-  }, [attempt]);
+  }, [attemptIdVal, attemptStatus]);
+
+  // Info audio bersama per URL (di maharoh berjalan): nomor audio (urutan
+  // kemunculan pertama), rentang nomor soal yang memakai URL itu, dan
+  // berapa soal yang berbagi. Nomor soal = posisi di maharoh (1-based),
+  // sama dengan nomor di grid soal. WAJIB sebelum early return (Rules of Hooks).
+  const audioGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      { index: number; from: number; to: number; count: number }
+    >();
+    questions.forEach((q, i) => {
+      if (!q.audioUrl) return;
+      const existing = map.get(q.audioUrl);
+      if (existing) {
+        existing.to = i + 1;
+        existing.count += 1;
+      } else {
+        map.set(q.audioUrl, {
+          index: map.size + 1,
+          from: i + 1,
+          to: i + 1,
+          count: 1,
+        });
+      }
+    });
+    return map;
+  }, [questions]);
 
   async function saveAnswerToServer(
     questionId: string,
     selectedOptionId: string | null,
     isDoubtful: boolean
   ) {
-    if (!attempt || attempt.status !== "IN_PROGRESS") return;
+    if (!attemptIdVal || attemptStatus !== "IN_PROGRESS") return;
     if (isTimeUp) return;
 
     setAnswers((prev) => ({
@@ -703,22 +829,19 @@ export default function ExamPlayPage({
     }));
     setSavingStatus("saving");
 
-    const now = Date.now();
-    const local = readLocalAnswers(attempt.id);
-    local[questionId] = {
+    const now = saveLocalPendingAnswer(
+      attemptIdVal,
+      questionId,
       selectedOptionId,
-      isDoubtful,
-      saved: false,
-      updatedAt: now,
-    };
-    writeLocalAnswers(attempt.id, local);
+      isDoubtful
+    );
 
     try {
       const res = await fetch("/api/exam/answer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          attemptId: attempt.id,
+          attemptId: attemptIdVal,
           questionId,
           selectedOptionId,
           isDoubtful,
@@ -735,7 +858,7 @@ export default function ExamPlayPage({
         return;
       }
 
-      const after = readLocalAnswers(attempt.id);
+      const after = readLocalAnswers(attemptIdVal);
       const entry = after[questionId];
       if (
         entry &&
@@ -744,7 +867,7 @@ export default function ExamPlayPage({
         entry.updatedAt <= now
       ) {
         entry.saved = true;
-        writeLocalAnswers(attempt.id, after);
+        writeLocalAnswers(attemptIdVal, after);
       }
       setSavingStatus("saved");
     } catch {
@@ -758,7 +881,7 @@ export default function ExamPlayPage({
   // server tahu audio mana yang diputar; angka baru berlaku untuk seluruh
   // soal yang berbagi URL itu (audio bersama).
   async function playAudio(questionId: string, url: string) {
-    if (!attempt || attempt.status !== "IN_PROGRESS") return;
+    if (!attemptIdVal || attemptStatus !== "IN_PROGRESS") return;
     if (playingUrl) return;
     setAudioError(null);
     // Soal-soal yang berbagi URL audio soal yang sama memakai satu counter.
@@ -782,7 +905,7 @@ export default function ExamPlayPage({
       const res = await fetch("/api/exam/audio-play", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ attemptId: attempt.id, questionId, url }),
+        body: JSON.stringify({ attemptId: attemptIdVal, questionId, url }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.allowed) {
@@ -795,16 +918,16 @@ export default function ExamPlayPage({
 
       applyCount(data.count);
 
-      const el = audioElsRef.current[url] ?? new Audio(url);
-      audioElsRef.current[url] = el;
-      el.currentTime = 0;
       setPlayingUrl(url);
-      el.onended = () => setPlayingUrl(null);
-      el.onerror = () => {
-        setPlayingUrl(null);
-        setAudioError("Audio gagal diputar. Periksa koneksi lalu coba lagi.");
-      };
-      await el.play();
+      await startAudioPlayback(
+        audioElsRef.current,
+        url,
+        () => setPlayingUrl(null),
+        () => {
+          setPlayingUrl(null);
+          setAudioError("Audio gagal diputar. Periksa koneksi lalu coba lagi.");
+        }
+      );
     } catch {
       setPlayingUrl(null);
       setAudioError("Audio gagal diputar. Periksa koneksi lalu coba lagi.");
@@ -966,33 +1089,6 @@ export default function ExamPlayPage({
 
   const currentMaharoh = maharohs.find((m) => m.id === attempt.currentMaharohId);
   const audioLimit = currentMaharoh?.audioRepeats ?? 2;
-
-  // Info audio bersama per URL (di maharoh berjalan): nomor audio (urutan
-  // kemunculan pertama), rentang nomor soal yang memakai URL itu, dan
-  // berapa soal yang berbagi. Nomor soal = posisi di maharoh (1-based),
-  // sama dengan nomor di grid soal.
-  const audioGroups = useMemo(() => {
-    const map = new Map<
-      string,
-      { index: number; from: number; to: number; count: number }
-    >();
-    questions.forEach((q, i) => {
-      if (!q.audioUrl) return;
-      const existing = map.get(q.audioUrl);
-      if (existing) {
-        existing.to = i + 1;
-        existing.count += 1;
-      } else {
-        map.set(q.audioUrl, {
-          index: map.size + 1,
-          from: i + 1,
-          to: i + 1,
-          count: 1,
-        });
-      }
-    });
-    return map;
-  }, [questions]);
 
   // Durasi audio dalam menit (dibulatkan) — tampil sebagai "±N mnt".
   function formatAudioDuration(sec: number | undefined): string | null {

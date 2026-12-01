@@ -224,7 +224,7 @@ export default function SimulasiPage() {
                 <Link
                   href={
                     exam.attempt?.status === "IN_PROGRESS"
-                      ? `/ujian-ringan/${exam.attempt.id}`
+                      ? `/exam/${exam.attempt.id}/play`
                       : exam.attempt
                         ? `/hasil/${exam.attempt.id}`
                         : `/exam/${exam.id}/rules`
