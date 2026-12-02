@@ -7,11 +7,10 @@ import { cumulativeScore, normalizeSectionScore } from "@/lib/toafl-score";
 // TOAFL Fase 6 — pembahasan hasil ujian.
 // GET /api/exam/review?attemptId=...
 // Pemilik attempt atau admin. Attempt harus sudah selesai.
-// - SIMULASI: kunci + penjelasan per soal ikut dikirim (pembahasan).
-// - CHAMPION: kunci + penjelasan TIDAK dikirim (tanpa pembahasan);
-//   halaman hasil menampilkan leaderboard + sertifikat bila sudah
-//   diumumkan. Penilaian merujuk snapshot yang dibekukan saat maharoh
-//   dimulai, bukan bank live.
+// Kunci jawaban & pembahasan hanya dikirim bila toggle exam.showAnswerKey
+// diaktifkan oleh admin (default false agar tidak bocor saat ujian masih
+// berlangsung). Penilaian merujuk snapshot yang dibekukan saat maharoh
+// dimulai, bukan bank live.
 export async function GET(req: Request) {
   const session = await getSession();
   if (!session) {
@@ -37,6 +36,7 @@ export async function GET(req: Request) {
           title: true,
           mode: true,
           certificateReleased: true,
+          showAnswerKey: true,
           level: { select: { id: true, name: true } },
         },
       },
@@ -61,7 +61,7 @@ export async function GET(req: Request) {
     );
   }
 
-  const showReview = attempt.exam.mode === "SIMULASI";
+  const showReview = Boolean(attempt.exam.showAnswerKey);
   const ansMap = new Map(
     attempt.answers.map((a) => [a.questionId, a.selectedOptionId])
   );
@@ -86,24 +86,26 @@ export async function GET(req: Request) {
       score100: normalizeSectionScore(s.score, maxScore),
       correctCount,
       questionCount: snap.questions.length,
-      questions: snap.questions.map((q) => ({
-        id: q.id,
-        content: q.content,
-        direction: q.direction,
-        weight: q.weight,
-        audioUrl: q.audioUrl,
-        explanation: showReview ? q.explanation : null,
-        selectedOptionId: ansMap.get(q.id) ?? null,
-        options: q.options.map((o) => ({
-          id: o.id,
-          label: o.label,
-          content: o.content,
-          direction: o.direction,
-          contentType: o.contentType,
-          audioUrl: o.audioUrl,
-          isCorrect: showReview ? o.isCorrect : false,
-        })),
-      })),
+      questions: showReview
+        ? snap.questions.map((q) => ({
+            id: q.id,
+            content: q.content,
+            direction: q.direction,
+            weight: q.weight,
+            audioUrl: q.audioUrl,
+            explanation: q.explanation,
+            selectedOptionId: ansMap.get(q.id) ?? null,
+            options: q.options.map((o) => ({
+              id: o.id,
+              label: o.label,
+              content: o.content,
+              direction: o.direction,
+              contentType: o.contentType,
+              audioUrl: o.audioUrl,
+              isCorrect: o.isCorrect,
+            })),
+          }))
+        : [],
     };
   });
 
@@ -127,6 +129,7 @@ export async function GET(req: Request) {
       mode: attempt.exam.mode,
       levelName: attempt.exam.level.name,
       certificateReleased: attempt.exam.certificateReleased,
+      showAnswerKey: attempt.exam.showAnswerKey,
     },
     showReview,
     totalMax,

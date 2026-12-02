@@ -254,6 +254,10 @@ model Exam {
   // melihat leaderboard publik + mengunduh sertifikat. Diatur admin dari
   // halaman Exam.
   certificateReleased Boolean       @default(false)
+  // Toggle tampilkan kunci jawaban & pembahasan di halaman /hasil/[attemptId].
+  // Default false supaya kunci jawaban tidak langsung tampil saat peserta
+  // selesai lebih awal sementara ujian masih berlangsung.
+  showAnswerKey       Boolean       @default(false)
   maharohs              ExamMaharoh[]
   attempts              Attempt[]
   createdAt             DateTime      @default(now())

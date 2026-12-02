@@ -205,7 +205,11 @@ function startAudioPlayback(
 ): Promise<void> {
   const el = cache[url] ?? new Audio(url);
   cache[url] = el;
-  el.currentTime = 0;
+  try {
+    if (el.currentTime !== 0) el.currentTime = 0;
+  } catch {
+    // Abaikan bila metadata belum siap di browser tertentu.
+  }
   el.onended = onEnded;
   el.onerror = onError;
   return el.play();
@@ -362,7 +366,9 @@ export default function ExamPlayPage({
           loadedSectionIdRef.current = cs.id;
           setCurrentSectionId(cs.id);
           setCurrentMaharohName(cs.maharohName);
-          setQuestions(cs.questions || []);
+          if (isNewSection) {
+            setQuestions(cs.questions || []);
+          }
           setPassage(cs.passage ?? null);
           const serverNow = new Date(data.serverTime).getTime();
           const expiry = new Date(cs.expiresAt).getTime();
@@ -426,7 +432,7 @@ export default function ExamPlayPage({
 
   // Muat metadata audio saja (bukan preload="auto") supaya tidak mengunduh
   // semua file audio sekaligus saat halaman dibuka, namun label durasi
-  // ("Durasi ±N mnt") tetap terbaca. Hentikan audio bila section berubah.
+  // ("Durasi ±N mnt") tetap terbaca.
   const [audioDurations, setAudioDurations] = useState<
     Record<string, number>
   >({});
@@ -463,12 +469,20 @@ export default function ExamPlayPage({
         });
       }
     }
+  }, [questions]);
+
+  // Hentikan audio hanya bila maharoh/section berubah atau halaman ditutup —
+  // jangan diikat ke referensi `questions` agar sinkronisasi berkala 30 detik
+  // tidak memutus audio yang sedang diputar.
+  useEffect(() => {
+    const cache = audioElsRef.current;
     return () => {
       for (const el of Object.values(cache)) {
         el.pause();
       }
+      setPlayingUrl(null);
     };
-  }, [questions, currentSectionId]);
+  }, [currentSectionId]);
 
   // Reset penanda waktu habis saat attempt/section berganti.
   useEffect(() => {
@@ -1052,7 +1066,7 @@ export default function ExamPlayPage({
               onClick={() => router.push(`/hasil/${attempt.id}`)}
               className="w-full py-3.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-zinc-950 font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
             >
-              <span>Lihat Hasil &amp; Pembahasan</span>
+              <span>Lihat Hasil Ujian</span>
             </button>
 
             <button

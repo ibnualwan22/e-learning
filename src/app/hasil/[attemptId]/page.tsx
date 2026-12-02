@@ -250,7 +250,7 @@ export default function HasilPage({
           </div>
         )}
 
-        {/* Pembahasan (simulasi saja) */}
+        {/* Pembahasan & kunci jawaban (aktif bila toggle admin menyala) */}
         {data.showReview ? (
           <div className="space-y-6">
             <h2 className="text-lg font-bold text-zinc-900">
@@ -388,9 +388,9 @@ export default function HasilPage({
             ))}
           </div>
         ) : (
-          <p className="text-xs text-zinc-500 text-center">
-            Pembahasan soal tidak ditampilkan untuk TOAFL Champion.
-          </p>
+          <div className="bg-white rounded-xl border border-zinc-200 p-5 text-center text-xs text-zinc-500">
+            Kunci jawaban &amp; pembahasan belum diaktifkan oleh admin.
+          </div>
         )}
 
         <button

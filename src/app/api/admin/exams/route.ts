@@ -58,6 +58,7 @@ export async function POST(req: Request) {
       startTime,
       endTime,
       autoSubmitOnViolation,
+      showAnswerKey,
       maharohs,
     } = body;
 
@@ -166,6 +167,8 @@ export async function POST(req: Request) {
           autoSubmitOnViolation === undefined
             ? mode === "SIMULASI"
             : Boolean(autoSubmitOnViolation),
+        showAnswerKey:
+          showAnswerKey === undefined ? false : Boolean(showAnswerKey),
         maharohs: {
           create: (maharohs as ExamMaharohInput[]).map((m, idx) => {
             const d = defaults.get(m.maharohId as string);

@@ -25,6 +25,7 @@ interface ExamRecord {
   endTime: string | null;
   autoSubmitOnViolation: boolean;
   certificateReleased: boolean;
+  showAnswerKey: boolean;
   level: { id: string; name: string } | null;
   maharohs: ExamMaharohRecord[];
 }
@@ -84,6 +85,8 @@ export default function AdminExamsPage() {
   const [isActive, setIsActive] = useState(false);
   const [autoSubmit, setAutoSubmit] = useState(true);
   const [certReleased, setCertReleased] = useState(false);
+  const [showAnswerKey, setShowAnswerKey] = useState(false);
+  const [togglingKeyId, setTogglingKeyId] = useState<string | null>(null);
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [rows, setRows] = useState<MaharohRow[]>([]);
@@ -141,6 +144,7 @@ export default function AdminExamsPage() {
     setIsActive(false);
     setAutoSubmit(true);
     setCertReleased(false);
+    setShowAnswerKey(false);
     setStartTime("");
     setEndTime("");
     setRows([]);
@@ -157,6 +161,7 @@ export default function AdminExamsPage() {
     setIsActive(exam.isActive);
     setAutoSubmit(exam.autoSubmitOnViolation);
     setCertReleased(exam.certificateReleased ?? false);
+    setShowAnswerKey(exam.showAnswerKey ?? false);
     setStartTime(toLocalInput(exam.startTime));
     setEndTime(toLocalInput(exam.endTime));
     setRows(
@@ -261,6 +266,7 @@ export default function AdminExamsPage() {
             isActive,
             autoSubmitOnViolation: autoSubmit,
             certificateReleased: certReleased,
+            showAnswerKey,
             startTime: startTime ? new Date(startTime).toISOString() : null,
             endTime: endTime ? new Date(endTime).toISOString() : null,
             maharohs: rows.map((r, idx) => ({
@@ -282,6 +288,43 @@ export default function AdminExamsPage() {
       await loadData();
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleToggleAnswerKey(exam: ExamRecord) {
+    const next = !exam.showAnswerKey;
+    if (
+      !confirm(
+        next
+          ? `Aktifkan kunci jawaban & pembahasan untuk "${exam.title}"? Peserta yang sudah selesai akan langsung bisa melihat kunci jawaban.`
+          : `Sembunyikan lagi kunci jawaban & pembahasan untuk "${exam.title}"?`
+      )
+    ) {
+      return;
+    }
+    setTogglingKeyId(exam.id);
+    try {
+      const res = await fetch(`/api/admin/exams/${exam.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ showAnswerKey: next }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.error || "Gagal mengubah pengaturan kunci jawaban");
+        return;
+      }
+      setExams((prev) =>
+        prev.map((x) =>
+          x.id === exam.id
+            ? { ...x, showAnswerKey: Boolean(data.exam?.showAnswerKey) }
+            : x
+        )
+      );
+    } catch {
+      alert("Gagal menghubungi server");
+    } finally {
+      setTogglingKeyId(null);
     }
   }
 
@@ -344,6 +387,7 @@ export default function AdminExamsPage() {
                 <th className="px-4 py-3 font-semibold">Maharoh</th>
                 <th className="px-4 py-3 font-semibold">Jadwal</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
+                <th className="px-4 py-3 font-semibold">Kunci Jawaban</th>
                 <th className="px-4 py-3 font-semibold text-right">Aksi</th>
               </tr>
             </thead>
@@ -407,6 +451,48 @@ export default function AdminExamsPage() {
                     >
                       {exam.isActive ? "Aktif" : "Nonaktif"}
                     </span>
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(exam.showAnswerKey)}
+                      disabled={togglingKeyId === exam.id}
+                      onClick={() => void handleToggleAnswerKey(exam)}
+                      className="inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                      title={
+                        exam.showAnswerKey
+                          ? "Klik untuk menyembunyikan kunci jawaban"
+                          : "Klik untuk menampilkan kunci jawaban ke peserta"
+                      }
+                    >
+                      <span
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                          exam.showAnswerKey ? "bg-emerald-600" : "bg-zinc-300"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                            exam.showAnswerKey
+                              ? "translate-x-4.5"
+                              : "translate-x-1"
+                          }`}
+                        />
+                      </span>
+                      <span
+                        className={`text-xs font-semibold ${
+                          exam.showAnswerKey
+                            ? "text-emerald-700"
+                            : "text-zinc-500"
+                        }`}
+                      >
+                        {togglingKeyId === exam.id
+                          ? "Menyimpan..."
+                          : exam.showAnswerKey
+                            ? "Ditampilkan"
+                            : "Tersembunyi"}
+                      </span>
+                    </button>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
@@ -559,6 +645,16 @@ export default function AdminExamsPage() {
                   />
                   Auto-submit saat pelanggaran (peringatan ke-1, auto-submit pada
                   pelanggaran ke-2; tidak dicentang = hanya dicatat)
+                </label>
+                <label className="flex items-center gap-2 text-sm text-zinc-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showAnswerKey}
+                    onChange={(e) => setShowAnswerKey(e.target.checked)}
+                    className="w-4 h-4 accent-yellow-600"
+                  />
+                  Tampilkan kunci jawaban &amp; pembahasan ke peserta setelah
+                  ujian selesai
                 </label>
                 {mode === "CHAMPION" && (
                   <label className="flex items-center gap-2 text-sm text-zinc-900 cursor-pointer">

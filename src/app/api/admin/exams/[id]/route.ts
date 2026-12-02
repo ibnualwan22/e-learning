@@ -71,6 +71,7 @@ export async function PUT(
       endTime,
       autoSubmitOnViolation,
       certificateReleased,
+      showAnswerKey,
       maharohs,
     } = body;
 
@@ -213,6 +214,9 @@ export async function PUT(
           ...(certificateReleased !== undefined
             ? { certificateReleased: Boolean(certificateReleased) }
             : {}),
+          ...(showAnswerKey !== undefined
+            ? { showAnswerKey: Boolean(showAnswerKey) }
+            : {}),
           ...(maharohsCreate !== undefined
             ? { maharohs: { create: maharohsCreate } }
             : {}),
@@ -226,6 +230,60 @@ export async function PUT(
     console.error("Update exam error:", error);
     return NextResponse.json(
       { error: "Gagal memperbarui exam" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  if (!(await requireAdmin())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  }
+
+  try {
+    const { id } = await params;
+    const body = await req.json();
+    const { showAnswerKey, isActive, certificateReleased } = body;
+
+    if (
+      typeof showAnswerKey !== "boolean" &&
+      typeof isActive !== "boolean" &&
+      typeof certificateReleased !== "boolean"
+    ) {
+      return NextResponse.json(
+        { error: "Minimal satu pengaturan toggle boolean harus diisi" },
+        { status: 400 }
+      );
+    }
+
+    const existing = await prisma.exam.findUnique({ where: { id } });
+    if (!existing) {
+      return NextResponse.json(
+        { error: "Exam tidak ditemukan" },
+        { status: 404 }
+      );
+    }
+
+    const exam = await prisma.exam.update({
+      where: { id },
+      data: {
+        ...(typeof showAnswerKey === "boolean" ? { showAnswerKey } : {}),
+        ...(typeof isActive === "boolean" ? { isActive } : {}),
+        ...(typeof certificateReleased === "boolean"
+          ? { certificateReleased }
+          : {}),
+      },
+      include: examInclude,
+    });
+
+    return NextResponse.json({ exam });
+  } catch (error) {
+    console.error("Patch exam error:", error);
+    return NextResponse.json(
+      { error: "Gagal mengubah pengaturan exam" },
       { status: 500 }
     );
   }
