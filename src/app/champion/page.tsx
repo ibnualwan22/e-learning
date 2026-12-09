@@ -14,12 +14,6 @@ import {
   PlayCircle,
 } from "lucide-react";
 
-interface LevelOption {
-  id: string;
-  name: string;
-  description: string | null;
-}
-
 interface MyExam {
   id: string;
   title: string;
@@ -44,9 +38,6 @@ interface MyExam {
 // peserta diarahkan mengikuti pengumuman panitia.
 export default function ChampionPage() {
   const router = useRouter();
-  const [levels, setLevels] = useState<LevelOption[]>([]);
-  const [levelsLoading, setLevelsLoading] = useState(true);
-
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -54,7 +45,6 @@ export default function ChampionPage() {
   const [institution, setInstitution] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
-  const [levelId, setLevelId] = useState("");
   const [bukti, setBukti] = useState<File | null>(null);
   const [identitas, setIdentitas] = useState<File | null>(null);
 
@@ -64,20 +54,6 @@ export default function ChampionPage() {
   // TOAFL Fase 4 — bila sudah login, tampilkan ujian champion yang bisa
   // diikuti (sesuai registrasi VERIFIED) + tombol mulai.
   const [myExams, setMyExams] = useState<MyExam[]>([]);
-
-  useEffect(() => {
-    async function loadLevels() {
-      try {
-        const res = await fetch("/api/pendaftaran/levels");
-        const data = await res.json();
-        setLevels(data.levels || []);
-        if (data.levels?.length === 1) setLevelId(data.levels[0].id);
-      } finally {
-        setLevelsLoading(false);
-      }
-    }
-    loadLevels();
-  }, []);
 
   useEffect(() => {
     async function loadMyExams() {
@@ -116,7 +92,6 @@ export default function ChampionPage() {
       form.append("institution", institution);
       form.append("email", email);
       form.append("whatsapp", whatsapp);
-      form.append("levelId", levelId);
       form.append("bukti", bukti);
       form.append("identitas", identitas);
 
@@ -421,31 +396,6 @@ export default function ChampionPage() {
 
             <div>
               <label className="block text-xs font-bold text-zinc-700 mb-1">
-                Level TOAFL
-              </label>
-              <select
-                value={levelId}
-                onChange={(e) => setLevelId(e.target.value)}
-                disabled={levelsLoading}
-                className={inputClass}
-              >
-                <option value="">
-                  {levelsLoading ? "Memuat level..." : "Pilih level"}
-                </option>
-                {levels.map((level) => (
-                  <option key={level.id} value={level.id}>
-                    {level.name}
-                    {level.description ? ` — ${level.description}` : ""}
-                  </option>
-                ))}
-              </select>
-              <p className="text-xs text-zinc-500 mt-1">
-                Tiap level punya bank soal sendiri. Pilih sesuai kemampuanmu.
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-zinc-700 mb-1">
                 Bukti Pembayaran (wajib)
               </label>
               <input
@@ -491,7 +441,7 @@ export default function ChampionPage() {
 
             <button
               type="submit"
-              disabled={submitting || levelsLoading}
+              disabled={submitting}
               className="w-full px-4 py-3 rounded-xl bg-yellow-600 hover:bg-yellow-500 text-white text-sm font-bold transition cursor-pointer disabled:opacity-50"
             >
               {submitting ? "Mengirim pendaftaran..." : "Daftar TOAFL Champion"}

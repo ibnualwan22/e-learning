@@ -28,6 +28,11 @@ import {
 // wajib diunggah juga. Diunggah ke Cloudinary di FOLDER YANG SAMA dengan
 // bukti bayar (campur saja); `Registration.identityProofUrl` menyimpan
 // secure_url-nya. Pendaftar lama tidak punya kolom ini (NULL) — dibiarkan.
+//
+// REVISI (user, 9 Des): pilihan level di form DIHAPUS. Level tidak lagi
+// dikirim dari form; API memakai satu-satunya level aktif (saat ini
+// Level 1 Mubtadi'). Bila 0 atau >1 level aktif, pendaftaran ditolak
+// dengan pesan jelas — jangan diam-diam memilih salah satu.
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_EXT = new Set([".jpg", ".jpeg", ".png", ".webp", ".pdf"]);
 const MIME_BY_EXT: Record<string, string> = {
@@ -86,6 +91,35 @@ export async function POST(req: Request) {
 
   try {
     const form = await req.formData();
+
+    // Level TIDAK lagi dipilih di form (dihapus 9 Des) — API memakai
+    // satu-satunya level aktif. Query ini sekaligus validasi bahwa level
+    // yang dipakai ada dan aktif. Bila 0 atau >1 level aktif, tolak
+    // dengan pesan jelas; jangan diam-diam memilih salah satu.
+    const activeLevels = await prisma.level.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true },
+      orderBy: { order: "asc" },
+    });
+    if (activeLevels.length === 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Pendaftaran belum dibuka: tidak ada level aktif. Hubungi admin.",
+        },
+        { status: 400 }
+      );
+    }
+    if (activeLevels.length > 1) {
+      return NextResponse.json(
+        {
+          error:
+            "Pendaftaran belum bisa diproses: ada lebih dari satu level aktif. Hubungi admin.",
+        },
+        { status: 400 }
+      );
+    }
+    const level = activeLevels[0];
     const input = {
       username: String(form.get("username") ?? ""),
       password: String(form.get("password") ?? ""),
@@ -94,7 +128,7 @@ export async function POST(req: Request) {
       institution: String(form.get("institution") ?? ""),
       email: String(form.get("email") ?? ""),
       whatsapp: String(form.get("whatsapp") ?? ""),
-      levelId: String(form.get("levelId") ?? ""),
+      levelId: level.id, // dari level aktif (resolved di atas), bukan dari form
     };
 
     const validationError = validatePendaftaran(input);
@@ -113,16 +147,6 @@ export async function POST(req: Request) {
     const username = input.username.trim();
     const email = input.email.trim().toLowerCase();
     const whatsapp = normalizeWhatsapp(input.whatsapp);
-
-    const level = await prisma.level.findFirst({
-      where: { id: input.levelId, isActive: true },
-    });
-    if (!level) {
-      return NextResponse.json(
-        { error: "Level yang dipilih tidak tersedia" },
-        { status: 400 }
-      );
-    }
 
     // Satu orang satu akun: username, email, dan no WA semuanya unik.
     const [byUsername, byEmail, byWhatsapp] = await Promise.all([
