@@ -23,6 +23,11 @@ import {
 // URL Cloudinary hanya bisa dibuka bila tahu alamat lengkapnya (public_id
 // acak); tautan pratinjau di meja verifikasi tetap lewat API admin
 // ber-guard (src/app/api/admin/verifikasi/bukti/[id]/route.ts).
+//
+// REVISI (user, 9 Des): dokumen identitas (KTP / KTM / Kartu Pelajar)
+// wajib diunggah juga. Diunggah ke Cloudinary di FOLDER YANG SAMA dengan
+// bukti bayar (campur saja); `Registration.identityProofUrl` menyimpan
+// secure_url-nya. Pendaftar lama tidak punya kolom ini (NULL) — dibiarkan.
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_EXT = new Set([".jpg", ".jpeg", ".png", ".webp", ".pdf"]);
 const MIME_BY_EXT: Record<string, string> = {
@@ -46,7 +51,38 @@ export async function POST(req: Request) {
   }
   recordPendaftaranAttempt(ip);
 
-  let uploaded: { publicId: string; resourceType: string } | null = null;
+  let uploaded: { publicId: string; resourceType: string }[] = [];
+
+  // Validasi satu file upload (bukti bayar / dokumen identitas): wajib,
+  // format JPG/PNG/WebP/PDF, maks 5 MB. Mengembalikan File bila lolos
+  // atau Response error bila tidak.
+  function validateUpload(
+    file: FormDataEntryValue | null,
+    label: string
+  ): File | NextResponse {
+    if (!file || typeof file === "string") {
+      return NextResponse.json(
+        { error: `${label} wajib diunggah` },
+        { status: 400 }
+      );
+    }
+    const ext = path.extname(file.name || "").toLowerCase();
+    if (!ALLOWED_EXT.has(ext)) {
+      return NextResponse.json(
+        {
+          error: `Format ${label.toLowerCase()} tidak didukung (JPG, PNG, WebP, PDF)`,
+        },
+        { status: 400 }
+      );
+    }
+    if (file.size > MAX_BYTES) {
+      return NextResponse.json(
+        { error: `Ukuran ${label.toLowerCase()} maksimal 5 MB` },
+        { status: 400 }
+      );
+    }
+    return file;
+  }
 
   try {
     const form = await req.formData();
@@ -66,26 +102,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: validationError }, { status: 400 });
     }
 
-    const file = form.get("bukti");
-    if (!file || typeof file === "string") {
-      return NextResponse.json(
-        { error: "Bukti pembayaran wajib diunggah" },
-        { status: 400 }
-      );
-    }
-    const ext = path.extname(file.name || "").toLowerCase();
-    if (!ALLOWED_EXT.has(ext)) {
-      return NextResponse.json(
-        { error: "Format bukti tidak didukung (JPG, PNG, WebP, PDF)" },
-        { status: 400 }
-      );
-    }
-    if (file.size > MAX_BYTES) {
-      return NextResponse.json(
-        { error: "Ukuran bukti maksimal 5 MB" },
-        { status: 400 }
-      );
-    }
+    const bukti = validateUpload(form.get("bukti"), "Bukti pembayaran");
+    if (bukti instanceof NextResponse) return bukti;
+    const identitas = validateUpload(
+      form.get("identitas"),
+      "KTP / KTM / Kartu Pelajar"
+    );
+    if (identitas instanceof NextResponse) return identitas;
 
     const username = input.username.trim();
     const email = input.email.trim().toLowerCase();
@@ -135,15 +158,26 @@ export async function POST(req: Request) {
       );
     }
 
-    // Unggah bukti ke Cloudinary dulu, baru tulis DB. Bila DB gagal,
-    // aset yang sudah terunggah dihapus lagi supaya tidak ada bukti yatim.
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const upload = await uploadPaymentProof(
-      buffer,
-      file.name || `bukti${ext}`,
-      MIME_BY_EXT[ext] || "application/octet-stream"
-    );
-    uploaded = { publicId: upload.publicId, resourceType: upload.resourceType };
+    // Unggah bukti bayar + dokumen identitas ke Cloudinary dulu (folder
+    // yang sama), baru tulis DB. Bila DB gagal, aset yang sudah terunggah
+    // dihapus lagi supaya tidak ada file yatim.
+    async function uploadOne(file: File, fallbackName: string) {
+      const ext = path.extname(file.name || "").toLowerCase();
+      const buffer = Buffer.from(await file.arrayBuffer());
+      const upload = await uploadPaymentProof(
+        buffer,
+        file.name || `${fallbackName}${ext}`,
+        MIME_BY_EXT[ext] || "application/octet-stream"
+      );
+      uploaded.push({
+        publicId: upload.publicId,
+        resourceType: upload.resourceType,
+      });
+      return upload.secureUrl;
+    }
+
+    const paymentProofUrl = await uploadOne(bukti, "bukti");
+    const identityProofUrl = await uploadOne(identitas, "identitas");
 
     const passwordHash = await hashPassword(input.password);
 
@@ -167,7 +201,8 @@ export async function POST(req: Request) {
           mode: "CHAMPION",
           levelId: level.id,
           status: "PENDING",
-          paymentProofUrl: upload.secureUrl,
+          paymentProofUrl,
+          identityProofUrl,
         },
       });
       return { user };
@@ -179,9 +214,9 @@ export async function POST(req: Request) {
       username: user.username,
     });
   } catch (error: unknown) {
-    // Bila DB gagal sesudah upload, bersihkan aset di Cloudinary.
-    if (uploaded) {
-      await deletePaymentProof(uploaded.publicId, uploaded.resourceType).catch(
+    // Bila DB gagal sesudah upload, bersihkan semua aset di Cloudinary.
+    for (const item of uploaded) {
+      await deletePaymentProof(item.publicId, item.resourceType).catch(
         () => {}
       );
     }

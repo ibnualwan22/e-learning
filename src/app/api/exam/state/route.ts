@@ -125,6 +125,24 @@ export async function GET(req: Request) {
       select: { mode: true, levelId: true },
     });
 
+    // Registrasi Champion yang masih PENDING (pembayaran belum lunas /
+    // menunggu verifikasi admin) — dipakai portal peserta untuk menampilkan
+    // pemberitahuan bahwa akses ujian terkunci sampai terverifikasi.
+    // Gerbang ujian TIDAK berubah: hanya VERIFIED yang bisa ujian.
+    const pendingRegistrations = await prisma.registration.findMany({
+      where: {
+        userId: userSession.userId,
+        status: "PENDING",
+        mode: "CHAMPION",
+      },
+      select: {
+        id: true,
+        mode: true,
+        level: { select: { name: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
     const exams =
       verifiedRegs.length > 0
         ? await prisma.exam.findMany({
@@ -215,6 +233,7 @@ export async function GET(req: Request) {
         sections: a.sections,
       })),
       exams: examsWithAttempt,
+      pendingRegistrations,
       serverTime: new Date().toISOString(),
     });
   } catch (error) {

@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
+import Swal from "sweetalert2";
 import {
   Trophy,
   LogIn,
@@ -41,6 +43,7 @@ interface MyExam {
 // diputuskan (§12 poin 2 plan): halaman ini TIDAK mengarang angka —
 // peserta diarahkan mengikuti pengumuman panitia.
 export default function ChampionPage() {
+  const router = useRouter();
   const [levels, setLevels] = useState<LevelOption[]>([]);
   const [levelsLoading, setLevelsLoading] = useState(true);
 
@@ -53,10 +56,10 @@ export default function ChampionPage() {
   const [whatsapp, setWhatsapp] = useState("");
   const [levelId, setLevelId] = useState("");
   const [bukti, setBukti] = useState<File | null>(null);
+  const [identitas, setIdentitas] = useState<File | null>(null);
 
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [successUsername, setSuccessUsername] = useState("");
 
   // TOAFL Fase 4 — bila sudah login, tampilkan ujian champion yang bisa
   // diikuti (sesuai registrasi VERIFIED) + tombol mulai.
@@ -99,6 +102,10 @@ export default function ChampionPage() {
       setError("Bukti pembayaran wajib diunggah");
       return;
     }
+    if (!identitas) {
+      setError("KTP / KTM / Kartu Pelajar wajib diunggah");
+      return;
+    }
     setSubmitting(true);
     try {
       const form = new FormData();
@@ -111,6 +118,7 @@ export default function ChampionPage() {
       form.append("whatsapp", whatsapp);
       form.append("levelId", levelId);
       form.append("bukti", bukti);
+      form.append("identitas", identitas);
 
       const res = await fetch("/api/pendaftaran/champion", {
         method: "POST",
@@ -121,7 +129,17 @@ export default function ChampionPage() {
         setError(data.error || "Gagal mendaftar, silakan coba lagi");
         return;
       }
-      setSuccessUsername(data.username || username);
+      // Tampilkan dulu alert sukses sampai peserta menutupnya, baru
+      // redirect ke halaman login (supaya pesannya sempat terbaca).
+      const registeredUsername = data.username || username;
+      await Swal.fire({
+        icon: "success",
+        title: "Pendaftaran berhasil!",
+        text: `Akun @${registeredUsername} sudah dibuat. Silakan login — pembayaranmu masih menunggu verifikasi admin sebelum bisa ikut ujian.`,
+        confirmButtonText: "Login Sekarang",
+        confirmButtonColor: "#ca8a04",
+      });
+      router.push("/login");
     } finally {
       setSubmitting(false);
     }
@@ -275,27 +293,7 @@ export default function ChampionPage() {
           </div>
         )}
 
-        {successUsername ? (
-          <div className="mt-8 bg-yellow-50 border border-yellow-200 rounded-xl p-5">
-            <p className="font-bold text-yellow-900 flex items-center gap-2">
-              <Clock className="w-5 h-5" />
-              Pendaftaran diterima — menunggu verifikasi admin
-            </p>
-            <p className="text-sm text-yellow-800 mt-1">
-              Akun <strong>@{successUsername}</strong> sudah dibuat dan
-              bukti pembayaranmu sudah terkirim. Admin akan memeriksa
-              pembayaranmu; setelah disetujui, kamu bisa login dan mengikuti
-              ujian sesuai jadwal champion.
-            </p>
-            <Link
-              href="/login"
-              className="mt-4 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-yellow-600 hover:bg-yellow-500 text-white text-sm font-bold transition"
-            >
-              <LogIn className="w-4 h-4" />
-              Login Peserta
-            </Link>
-          </div>
-        ) : (
+        {
           <form
             onSubmit={handleSubmit}
             className="mt-8 bg-white border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-4"
@@ -468,6 +466,29 @@ export default function ChampionPage() {
               )}
             </div>
 
+            <div>
+              <label className="block text-xs font-bold text-zinc-700 mb-1">
+                KTP / KTM / Kartu Pelajar (wajib)
+              </label>
+              <input
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,.pdf"
+                onChange={(e) => setIdentitas(e.target.files?.[0] ?? null)}
+                className="w-full px-3 py-2.5 rounded-xl border border-zinc-300 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-yellow-500 file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-yellow-600 file:text-white file:text-xs file:font-bold file:cursor-pointer"
+              />
+              <p className="text-xs text-zinc-500 mt-1">
+                Unggah KTP, KTM (Kartu Tanda Mahasiswa), atau Kartu Pelajar —
+                JPG, PNG, WebP, atau PDF, maksimal 5 MB. Dokumen hanya bisa
+                dilihat admin.
+              </p>
+              {identitas && (
+                <p className="text-xs text-zinc-700 mt-1">
+                  Dipilih: <strong>{identitas.name}</strong> (
+                  {(identitas.size / 1024).toFixed(0)} KB)
+                </p>
+              )}
+            </div>
+
             <button
               type="submit"
               disabled={submitting || levelsLoading}
@@ -486,7 +507,7 @@ export default function ChampionPage() {
               </Link>
             </p>
           </form>
-        )}
+        }
       </main>
     </div>
   );

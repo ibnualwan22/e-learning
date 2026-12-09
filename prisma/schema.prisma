@@ -79,6 +79,7 @@ model Registration {
   level           Level              @relation(fields: [levelId], references: [id], onDelete: Cascade)
   status          RegistrationStatus @default(PENDING)
   paymentProofUrl String?
+  identityProofUrl String?
   verifiedBy      String?
   verifiedAt      DateTime?
   rejectionReason String?            @db.Text

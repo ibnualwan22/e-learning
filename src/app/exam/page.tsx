@@ -53,6 +53,12 @@ interface AttemptItem {
   sections: { maharohId: string; status: string; score: number }[];
 }
 
+interface PendingRegistration {
+  id: string;
+  mode: "SIMULASI" | "CHAMPION";
+  level: { name: string };
+}
+
 // TOAFL Fase 4 — portal peserta: daftar ujian yang bisa diikuti (sesuai
 // registrasi VERIFIED) + riwayat attempt. Menggantikan portal token
 // Olimpiade lama.
@@ -67,6 +73,7 @@ export default function ParticipantDashboardPage() {
   } | null>(null);
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [attempts, setAttempts] = useState<AttemptItem[]>([]);
+  const [pendingRegs, setPendingRegs] = useState<PendingRegistration[]>([]);
   const [loading, setLoading] = useState(true);
   const [nowMs, setNowMs] = useState<number | null>(null);
 
@@ -84,6 +91,7 @@ export default function ParticipantDashboardPage() {
         setUser(data.user);
         setExams(data.exams || []);
         setAttempts(data.attempts || []);
+        setPendingRegs(data.pendingRegistrations || []);
         setNowMs(
           data.serverTime ? new Date(data.serverTime).getTime() : Date.now()
         );
@@ -120,6 +128,7 @@ export default function ParticipantDashboardPage() {
         if (!active || !data) return;
         setExams(data.exams || []);
         setAttempts(data.attempts || []);
+        setPendingRegs(data.pendingRegistrations || []);
       })
       .catch(() => {});
     return () => {
@@ -285,6 +294,28 @@ export default function ParticipantDashboardPage() {
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Pemberitahuan: pendaftaran Champion masih menunggu verifikasi
+            (pembayaran belum lunas) — akses ujian terkunci sampai admin
+            menyetujui. Gerbang ujian tetap hanya untuk registrasi VERIFIED. */}
+        {pendingRegs.length > 0 && (
+          <div className="bg-amber-50 border border-amber-300 rounded-xl p-5">
+            <p className="font-bold text-amber-900 flex items-center gap-2">
+              <Clock className="w-5 h-5" />
+              Pembayaran belum lunas — menunggu verifikasi admin
+            </p>
+            <p className="text-sm text-amber-800 mt-1">
+              Pendaftaran TOAFL Champion kamu
+              {pendingRegs.length === 1
+                ? ` (${pendingRegs[0].level.name})`
+                : ` (${pendingRegs.map((r) => r.level.name).join(", ")})`}{" "}
+              masih menunggu verifikasi admin. Akses ujian terkunci sampai
+              pembayaran diverifikasi dan pendaftaran disetujui. Bila sudah
+              membayar, pastikan bukti pembayaranmu sudah terkirim; bila ada
+              kendala, hubungi panitia.
+            </p>
           </div>
         )}
 

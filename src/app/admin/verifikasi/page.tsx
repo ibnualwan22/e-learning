@@ -9,6 +9,7 @@ interface RegistrationRecord {
   mode: string;
   status: "PENDING" | "VERIFIED" | "REJECTED";
   paymentProofUrl: string | null;
+  identityProofUrl: string | null;
   verifiedBy: string | null;
   verifiedAt: string | null;
   rejectionReason: string | null;
@@ -186,13 +187,14 @@ export default function AdminVerifikasiPage() {
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-zinc-200 overflow-x-auto">
-          <table className="w-full text-sm min-w-[860px]">
+          <table className="w-full text-sm min-w-[980px]">
             <thead>
               <tr className="border-b border-zinc-200 text-left text-zinc-500">
                 <th className="px-4 py-3 font-semibold">Pendaftar</th>
                 <th className="px-4 py-3 font-semibold">Level</th>
                 <th className="px-4 py-3 font-semibold">Kontak</th>
                 <th className="px-4 py-3 font-semibold">Bukti Bayar</th>
+                <th className="px-4 py-3 font-semibold">Identitas</th>
                 <th className="px-4 py-3 font-semibold">Daftar</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
                 <th className="px-4 py-3 font-semibold text-right">Aksi</th>
@@ -240,6 +242,23 @@ export default function AdminVerifikasiPage() {
                       </a>
                     ) : (
                       <span className="text-xs text-zinc-400">-</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    {reg.identityProofUrl ? (
+                      <a
+                        href={`/api/admin/verifikasi/bukti/${reg.id}?doc=identitas`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-bold text-yellow-700 hover:text-yellow-800"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Lihat identitas
+                      </a>
+                    ) : (
+                      <span className="text-xs text-zinc-400">
+                        - (pendaftar lama)
+                      </span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-xs text-zinc-600 whitespace-nowrap">
